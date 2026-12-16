@@ -29,14 +29,24 @@ if [[ -n "$rel" ]]; then
 fi
 if [[ "$tool" == Bash && -n "$cmd" ]]; then
   grep -qiE -- "$DENY_CMD_RE" <<<"$cmd" && block "command matches DENY_CMD_RE (one-way door); ask the owner."
-  # Secrets: every word of the command (split on quotes, shell operators and ':' as in HEAD:.env)
-  # is checked as a path, so cat/less/cp/git show/redirections cannot reach a secret either.
+  # Secrets: every word of the command is checked as a path, twice: split on quotes, shell operators
+  # and ':' (HEAD:.env), and again with quotes and backslashes deleted (.e""nv). A word with glob
+  # characters is expanded in the project and each match is checked (cat .en?).
+  # This is a tripwire, not a sandbox: a command that builds a name at run time ("${a}nv", base64)
+  # gets through. Keep real secrets out of builder worktrees; the hook catches the ordinary slips.
+  secret_word() {
+    local w="${1#"$root"/}"; w="${w#./}"
+    grep -qE -- "$SECRET_PATH_RE" <<<"$w" && ! grep -qE -- "${SECRET_ALLOW_RE:-^$}" <<<"$w"
+  }
   while IFS= read -r w; do
-    [[ -z "$w" ]] && continue; w="${w#"$root"/}"; w="${w#./}"
-    if grep -qE -- "$SECRET_PATH_RE" <<<"$w" && ! grep -qE -- "${SECRET_ALLOW_RE:-^$}" <<<"$w"; then
-      block "command names $w, which matches SECRET_PATH_RE; agents never read or write secrets."
+    [[ -z "$w" ]] && continue
+    secret_word "$w" && block "command names $w, which matches SECRET_PATH_RE; agents never read or write secrets."
+    if [[ "$w" == *[\*\?\[]* ]]; then
+      while IFS= read -r m; do
+        [[ -n "$m" ]] && secret_word "$m" && block "glob $w matches $m (SECRET_PATH_RE); agents never read or write secrets."
+      done < <(cd "$root" 2>/dev/null && compgen -G "$w" 2>/dev/null | head -200)
     fi
-  done < <(tr "\"'\`;|&<>()=:[:space:]" '\n' <<<"$cmd")
+  done < <({ tr "\"'\`;|&<>()=:[:space:]" '\n' <<<"$cmd"; tr -d "\"'\\\\" <<<"$cmd" | tr "\`;|&<>()=:[:space:]" '\n'; })
   # Locked oracle: a command naming a locked test together with any write form is refused.
   # Commands that write without naming the file (globs, 'git checkout .') are caught afterwards by the
   # oracle check in preflight.sh and proof, which compare blobs against the locked commit.

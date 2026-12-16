@@ -10,6 +10,8 @@ tier=""
 ok() { echo "OK   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # Artifact checks bind tasks of milestone >= ARTIFACTS_FROM_MILESTONE; earlier tasks get a NOTE.
+# Intent, plan and design bind every tier except tier0: a diff wholly inside TIER0_PATHS_RE
+# (docs and markdown) changes no behaviour, so it needs no metric, plan or design of its own.
 if artifacts_bind "$task"; then abad() { bad "$@"; }; else abad() { echo "NOTE (before M$ARTIFACTS_FROM_MILESTONE) $*"; }; fi
 full() { [[ "$PREFLIGHT_CHECKS" == all ]]; }
 
@@ -97,9 +99,11 @@ if [[ -n "$base" ]]; then
       missing=0
       while IFS=$'\t' read -r scr ref states widths; do
         [[ "$scr" == '!BAD' ]] && { abad "malformed Design row (need '- <screen>: <ref> :: <states> :: <widths>'): $ref"; continue; }
+        read -ra st_list <<<"${states//,/ }"; read -ra w_list <<<"${widths//,/ }"
+        [[ ${#st_list[@]} -gt 0 && ${#w_list[@]} -gt 0 ]] || { abad "Design row $scr lists no state or no width"; continue; }
         grep -qE "^\| *$scr *\|" "$wt/$UI_MAP_FILE" 2>/dev/null || abad "screen $scr not in $UI_MAP_FILE"
         [[ "$ref" == *://* || "$ref" =~ ^[a-z]+: ]] || [[ -e "$wt/$ref" ]] || abad "design ref not found: $ref"
-        for st in ${states//,/ }; do for w in ${widths//,/ }; do
+        for st in "${st_list[@]}"; do for w in "${w_list[@]}"; do
           has '\.([Pp][Nn][Gg]|[Jj][Pp][Ee]?[Gg]|[Ww][Ee][Bb][Pp])$' "$(compgen -G "$wt/$ev/$scr-$st-$w.*" || true)" || { missing=$((missing + 1)); [[ $missing -le 5 ]] && abad "evidence missing: $ev/$scr-$st-$w.png"; }
         done; done
       done <<<"$rows"

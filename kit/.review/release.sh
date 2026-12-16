@@ -52,7 +52,8 @@ if [[ $tier -eq 2 ]]; then
       # Non-empty after dropping <placeholder> blocks, which may span several lines.
       section "$tmp/note.md" "$h" | awk '/^[[:space:]]*</ { p = 1 } p { if (/>[[:space:]]*$/) p = 0; next } NF { f = 1 } END { exit !f }' || reasons+=("release note: '## $h' is empty or placeholder")
     done
-    grep -qE '^Approved by owner: *[0-9]{4}-[0-9]{2}-[0-9]{2}' "$tmp/note.md" || reasons+=("release note: no 'Approved by owner: <date>' line")
+    approved="$(sed -nE '/^Approved by owner:/{s/^Approved by owner: *([0-9-]*).*/\1/;p;q;}' "$tmp/note.md")"
+    valid_date "$approved" || reasons+=("release note: no 'Approved by owner: <YYYY-MM-DD>' line with a real date")
   fi
 fi
 
