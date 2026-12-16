@@ -39,9 +39,22 @@ numbered_ac() {
   section "$1" AC | grep -E '^- ' | sed -E 's/^- (AC[0-9]+: *)?//' | awk '{ printf "AC%d: %s\n", NR, $0 }'
 }
 
-risk_kind() { # risk_kind <task> <worktree> <base-sha> -> normal|risk
-  local task="$1" wt="$2" base="$3" pat
+# risk_kind <task> <worktree> <base-sha> -> tier0 | normal | risk
+#   risk   (tier 2, one-way doors): listed in risk-tasks.txt or the diff touches risk-paths.txt
+#   tier0  (reversible): every changed path matches TIER0_PATHS_RE
+#   normal (tier 1): everything else
+risk_kind() {
+  local task="$1" wt="$2" base="$3" pat files
   grep -qE "^${task}([[:space:]]|$)" "$KIT_DIR/risk-tasks.txt" 2>/dev/null && { echo risk; return; }
+  files="$(git -C "$wt" diff --name-only "$base"...HEAD)"
   pat="$(grep -vE '^\s*(#|$)' "$KIT_DIR/risk-paths.txt" 2>/dev/null | paste -sd'|' -)"
-  if [[ -n "$pat" ]] && git -C "$wt" diff --name-only "$base"...HEAD | grep -qE "$pat"; then echo risk; else echo normal; fi
+  if [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files"; then echo risk; return; fi
+  if [[ -n "${TIER0_PATHS_RE:-}" && -n "$files" ]] && ! grep -vqE "$TIER0_PATHS_RE" <<<"$files"; then echo tier0; return; fi
+  echo normal
+}
+
+# diff_lines <worktree> <base>: changed lines outside tests and generated files.
+diff_lines() {
+  git -C "$1" diff --numstat "$2"...HEAD \
+    | T="$TEST_FILE_RE" X="$DIFF_SIZE_EXCLUDE_RE" awk '$3 !~ ENVIRON["T"] && $3 !~ ENVIRON["X"] && $1 != "-" { n += $1 + $2 } END { print n + 0 }'
 }

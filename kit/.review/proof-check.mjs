@@ -71,6 +71,16 @@ for (const ac of acs) {
   if (!ok) add('ac-not-proven', ac, rows.filter((r) => r.ac === ac).map((r) => `${r.file} :: ${r.name}`).join(' | '));
 }
 
+// 4. Locked oracle (dispatcher record written by oracle.sh): locked test files must be byte-identical at HEAD.
+if (args.oracle && existsSync(args.oracle)) {
+  const rec = readFileSync(args.oracle, 'utf8');
+  const commit = (rec.match(/^commit (\S+)/m) || [])[1];
+  const blob = (rev, f) => { try { return git('rev-parse', `${rev}:${f}`).trim(); } catch { return 'absent'; } };
+  for (const [, f] of rec.matchAll(/^file (.+)$/gm)) {
+    if (commit && blob(commit, f) !== blob(args.head, f)) add('oracle-changed', f, `locked test changed since ${commit.slice(0, 7)}`);
+  }
+}
+
 // Owner waivers (dispatcher copy only).
 const waivers = existsSync(args.owner)
   ? [...readFileSync(args.owner, 'utf8').matchAll(/^Proof waiver: *(.+?)\s*$/gm)].map((m) => m[1]) : [];

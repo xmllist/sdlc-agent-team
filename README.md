@@ -9,6 +9,8 @@ one human owner, built for high-risk domains (money, security, data).
   read-only, JSON verdicts) for high-risk tasks; one for normal tasks.
 - **Proof without a model**: a script runs related tests on a fixed committed HEAD; an anti-tampering
   checker verifies every AC has a passing test and nothing was skipped or deleted.
+- **Locked test oracle**: red AC tests are committed first and a `PreToolUse` hook blocks builders from editing them.
+- **Risk tiers 0/1/2** and atomic PRs (≤ 400 changed lines by default).
 - **Owner** approves only high-risk merges, UI, irreversible actions and business decisions.
 
 Distilled from a real project (Nov–Dec 2026: 150+ PRs, 300+ review rounds)
@@ -19,6 +21,7 @@ Distilled from a real project (Nov–Dec 2026: 150+ PRs, 300+ review rounds)
 | `SKILL.md` | The process (Vietnamese): principles, roles, task loop, wave mode, round cap, non-convergence and performance stop rules |
 | `references/templates.md` | Order, brief, PR, TD row, owner question templates |
 | `references/case-study-thuhochiho.md` | Numbers, failures and owner rulings that shaped the rules |
+| `references/external-ai-native-sdlc.md` | Mapping to the "AI-native SDLC" article (eldan.ai): artifacts, 5-layer review funnel, risk tiers, locked oracle, scorecard |
 | `kit/` | Files to copy into a new repo: `.review/` scripts and `docs/` templates — see `kit/README.md` |
 
 ## Use

@@ -6,6 +6,7 @@ task="${1:?usage: preflight.sh <task> <worktree>}"; check_task "$task"
 wt="$(worktree_of "${2:?worktree}")"
 order="$(order_file "$wt" "$task")"
 fails=0
+tier=""
 ok() { echo "OK   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 
@@ -26,6 +27,13 @@ if [[ -n "$base" ]]; then
   if command -v npx >/dev/null && [[ -f "$wt/commitlint.config.js" || -f "$wt/commitlint.config.mjs" || -f "$wt/.commitlintrc.json" ]]; then
     (cd "$wt" && npx --no-install commitlint --from "$base" --to HEAD >/dev/null 2>&1) && ok "commit subjects pass commitlint" || bad "commitlint rejects a commit subject (scope with stage suffix?)"
   fi
+  lines="$(diff_lines "$wt" "$base")"
+  if [[ "$lines" -le "$MAX_DIFF_LINES" ]]; then ok "diff size $lines lines (cap $MAX_DIFF_LINES, tests excluded)"
+  elif grep -qE '^Large diff: .*owner' "$order"; then ok "diff size $lines lines, owner-approved large diff"
+  else bad "diff is $lines lines (cap $MAX_DIFF_LINES, tests excluded); split the task or add 'Large diff: <reason> (owner <date>)' to the order"
+  fi
+  tier="$(risk_kind "$task" "$wt" "$base")"; echo "INFO tier: $tier"
+  [[ -f "$TMP_DIR/oracle-${task}.txt" ]] && ok "test oracle locked" || echo "NOTE test oracle not locked (.review/oracle.sh lock $task <worktree>)"
   if grep -qE '(^|/)migrations?/' <<<"$diff"; then
     section "$order" "Migration regressions" | grep -qE '^- ' && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
   fi
@@ -35,15 +43,19 @@ fi
 
 ac_n="$(numbered_ac "$order" | wc -l | tr -d ' ')"
 [[ "$ac_n" -gt 0 ]] && ok "$ac_n AC lines" || bad "order has no '## AC' list"
-while IFS= read -r row; do
-  [[ -z "$row" ]] && continue
-  file="$(sed -E 's/^- AC[0-9]+: *([^ ]+) *::.*/\1/' <<<"$row")"
-  name="$(sed -E 's/^.*:: *//' <<<"$row")"
-  if [[ ! -f "$wt/$file" ]]; then bad "AC test file missing: $file"
-  elif ! grep -qF -- "$name" "$wt/$file"; then bad "AC test name not found in $file: $name"
-  fi
-done < <(section "$order" "AC tests" | grep -E '^- AC[0-9]+:')
-section "$order" "AC tests" | grep -qE '^- AC[0-9]+:' && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
+if [[ "$tier" != tier0 ]]; then
+  while IFS= read -r row; do
+    [[ -z "$row" ]] && continue
+    file="$(sed -E 's/^- AC[0-9]+: *([^ ]+) *::.*/\1/' <<<"$row")"
+    name="$(sed -E 's/^.*:: *//' <<<"$row")"
+    if [[ ! -f "$wt/$file" ]]; then bad "AC test file missing: $file"
+    elif ! grep -qF -- "$name" "$wt/$file"; then bad "AC test name not found in $file: $name"
+    fi
+  done < <(section "$order" "AC tests" | grep -E '^- AC[0-9]+:')
+  section "$order" "AC tests" | grep -qE '^- AC[0-9]+:' && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
+else
+  ok "tier0 (reversible paths only): AC tests not required"
+fi
 
 sha7="$(git -C "$wt" rev-parse --short=7 HEAD)"
 compgen -G "$TMP_DIR/proof-${task}-${sha7}.*" >/dev/null && echo "NOTE old outputs for $task@$sha7 will be archived by pipeline.sh" || true

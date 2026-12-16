@@ -32,12 +32,17 @@ base="$(resolve_base "$wt" "$order")"
 kind="$(risk_kind "$task" "$wt" "$base")"
 say "base ${base:0:10}, route $kind"
 
-# 2. Proof and proof-check (dispatcher copies).
+# 2. Proof and proof-check (dispatcher copies). Tier 0 (docs/copy only) has no tests to run.
+log=""
+if [[ "$kind" == tier0 ]]; then
+  say "tier0: no proof (reversible paths only); one model review, coordinator may merge on green CI"
+else
 pr=0; "$KIT_DIR/run-proof.sh" "$task" "$wt" 2>&1 | tee -a "$summary" || pr=${PIPESTATUS[0]}
 check="$TMP_DIR/proof-${task}-${sha7}.check.json"
 [[ -f "$check" ]] && jq -r '.violations | group_by(.rule)[] | "  \(.[0].rule) ×\(length): \(.[0].key) \(.[0].detail)"' "$check" | head -8 | tee -a "$summary"
 if [[ $pr -ne 0 ]]; then say "stop: proof did not pass (exit $pr); no review run"; exit "$pr"; fi
 log="$TMP_DIR/proof-${task}-${sha7}.log"
+fi
 
 # 3. Reviewers in parallel.
 before="$(ls "$wt/$REVIEW_DIR" 2>/dev/null | sort || true)"

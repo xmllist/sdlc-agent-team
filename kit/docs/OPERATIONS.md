@@ -21,15 +21,23 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 3. Open questions → Fable → `## Rulings`.
 4. Brief the builder. Every brief and message starts with
    `Task: <id> | Worktree: <absolute path> | Dispatch: <id>`; the worker refuses a mismatched task.
-5. Builder: red tests from AC, then code, related tests only.
+5. Builder commits red tests from AC; coordinator runs `.review/oracle.sh lock <task> <worktree>`;
+   builder implements with the guard hook active (cannot edit locked tests, secrets or run one-way
+   commands). A wrong test is reported, never edited; only the owner unlocks.
 6. Coordinator checks Known traps, then `.review/pipeline.sh <task> <worktree>` in the background.
 7. Fix P0/P1, fix or answer P2, rerun. See §4 for the round cap.
 8. PR with before/after evidence. Normal: coordinator merges. Risk: owner merges (batched 2–3).
 9. Delete the branch only after the PR state is MERGED. Update `docs/STATUS.md`.
 
-## 3. Risk classification
+## 3. Risk tiers
 
-`.review/risk-tasks.txt` plus `.review/risk-paths.txt`. A diff touching a risk path upgrades the task.
+| Tier | When | Proof | Reviewers | Merge |
+|---|---|---|---|---|
+| 0 reversible | every path matches `TIER0_PATHS_RE` | none | 1 model | coordinator on green CI |
+| 1 normal | everything else | related | Codex | coordinator |
+| 2 one-way door | `risk-tasks.txt` or a `risk-paths.txt` path (auth, money, schema, secrets, deploy) | related + locked oracle | Codex + Claude | owner |
+
+Atomic PRs: diff ≤ `MAX_DIFF_LINES` (400, tests excluded) or an owner `Large diff:` line in the order.
 
 ## 4. Review
 
@@ -43,6 +51,10 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
   changes). Builder implements it with table/property tests for the whole family, then the next round.
   The invariant round does not count against the cap.
 - Reviewers never copy hashes or IDs; scripts fill them.
+- **Rewrite over patch**: a tangled branch (many rounds, excuse comments) is dropped and rebuilt from a
+  cleaner order with the settled invariants.
+- **Deterministic over prose**: a finding category seen ≥ 3 times in `.review/scorecard.sh` becomes a
+  lint rule or script check, not another line in `CLAUDE.md` (keep it under one page).
 
 ## 5. Proof
 
@@ -85,6 +97,9 @@ Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
 | Parallel tasks | 2–3 | here | Machine load |
 | Test workers | 1 scoped / 4 final gate | here | Flakiness vs speed |
 | Risk lists | — | `.review/risk-*.txt` | Second reviewer, owner merge |
+| Diff size cap | 400 lines | `.review/config.env` `MAX_DIFF_LINES` | Atomic PRs |
+| Tier 0 paths | docs, *.md | `.review/config.env` `TIER0_PATHS_RE` | No proof, one model review |
+| Secret / one-way-door patterns | see config | `.review/config.env` | guard.sh hook |
 
 ## 10. Common incidents
 
@@ -95,6 +110,11 @@ Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
 | Reviewer blocks with no detail | Bare error code | Read `.review/tmp/details/` |
 | Round after round, new edge case | Patching cases, no invariant | Non-convergence rule §4 |
 | Message to wrong worker | Missing header | §2 step 4 header |
+
+## 10b. Scorecard and failure modes
+
+Run `.review/scorecard.sh` at each milestone end; record the numbers in STATUS. New agent failure
+modes go to `docs/IMPOSSIBLE.md`; re-test them when the builder or reviewer model changes.
 
 ## 11. Rule change log
 

@@ -13,12 +13,18 @@ pinned independent reviewers, gate and a one-command pipeline. Bash + git + jq +
   review.sh           codex | claude reviewer, pinned, JSON verdict, script fills head/base/reviewer
   gate.sh             P0/P1, AC coverage, owner waivers, required reviewers, round cap
   pipeline.sh         archive → preflight → proof → reviewers → gate → commit records
+  oracle.sh           lock / unlock the red AC tests (untouchable test oracle)
+  scorecard.sh        rounds, first-pass rate, over-cap tasks, reverts, top finding categories
   review-prompt.md    reviewer prompt ({{TASK}}, {{AC}}); edit the project sentence and severities
   verdict.schema.json
   risk-tasks.txt      always high-risk tasks
   risk-paths.txt      path regexes that upgrade a task
+.claude/
+  hooks/guard.sh      PreToolUse: locked oracle, secrets, one-way-door commands (exit 2 blocks)
+  settings.hooks.example.json   merge into .claude/settings.json of builder worktrees
 docs/
   OPERATIONS.md       owner-editable rules
+  IMPOSSIBLE.md       agent failure modes, re-tested per new model
   TECH-DEBT.md
   orders/_TEMPLATE.md
 ```
@@ -48,6 +54,16 @@ Reviewer pins can be overridden per run: `CODEX_MODEL=… CLAUDE_REVIEW_MODEL=�
 git -C ~/repo switch --detach origin/main
 .review/pipeline.sh M1-T1 /abs/path/to/worktree > .review/tmp/M1-T1.out 2>&1 &
 ```
+
+Lock the oracle after the builder commits the red AC tests, before any implementation:
+
+```bash
+.review/oracle.sh lock M1-T1 /abs/path/to/worktree     # dispatcher record + worktree list for guard.sh
+```
+
+Tiers (`risk_kind`): `tier0` (every changed path matches `TIER0_PATHS_RE`: no proof, one model
+review), `normal`, `risk` (risk-tasks.txt or a risk path: two reviewers, owner merges). Preflight fails
+diffs above `MAX_DIFF_LINES` (tests excluded) unless the order has `Large diff: <reason> (owner <date>)`.
 
 Outputs: `.review/tmp/proof-<task>-<sha7>.{log,scope.json,check.json}`, summary
 `.review/tmp/pipeline-<task>-<sha7>.txt`, reviewer errors in `.review/tmp/details/`, records in

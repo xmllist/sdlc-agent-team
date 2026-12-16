@@ -23,6 +23,9 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 10. **Trần mặc định 3 vòng review mỗi task;** quá trần thì mỗi vòng cần owner gia hạn, và từ vòng 5 phải áp quy tắc không hội tụ trước.
 11. **Proof chỉ chạy test liên quan.** Không tự chuyển sang full; full regression/e2e chạy một lần ở cổng cuối dự án.
 12. **Reviewer chặn phải để lại lý do đọc được.** Verdict fail luôn kèm chi tiết có giới hạn (sidecar) để điều phối chẩn đoán, không đoán từ mã lỗi.
+13. **Test oracle bất khả xâm phạm.** Test đỏ từ AC commit trước, khóa bằng `oracle.sh lock`; hook `PreToolUse` trả exit 2 khi builder sửa file đó, proof-check chặn `oracle-changed`. Test sai thì builder dừng và báo; chỉ owner mở khóa.
+14. **Kiểm tra tất định hơn văn xuôi.** Lỗi review lặp ≥ 3 lần (xem scorecard) thành lint rule/check có thông báo nguyên nhân, không thành thêm một dòng cảnh báo trong `CLAUDE.md`. `CLAUDE.md`/`AGENTS.md` giữ dưới 1 trang.
+15. **Số liệu, không cảm tính.** `scorecard.sh`: số vòng, tỉ lệ pass vòng 1, task vượt trần, revert, nhóm lỗi hay gặp.
 
 ## Vai trò
 
@@ -40,14 +43,14 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 ```
 chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
 → order (AC nguyên văn, Invariants, Files, AC tests, Known traps, regressions) → câu hỏi mở → Fable
-→ builder: test đỏ → code → xanh (worktree riêng)
+→ builder: test đỏ → commit → điều phối khóa oracle → code → xanh (worktree riêng, hook guard)
 → điều phối tự soát Known traps → preflight
-→ pipeline <task>: proof related (HEAD cố định) → proof-check → reviewer(s) song song → gate → hồ sơ
+→ pipeline <task>: preflight (kích thước, tầng) → proof related (HEAD cố định) → proof-check (oracle) → reviewer(s) song song → gate → hồ sơ
 → P0/P1 sửa, P2 sửa hoặc trả lời → pipeline lại
-→ trần 3 vòng | không hội tụ → bất biến trước | hiệu năng → tiêu chí dừng
+→ trần 3 vòng | không hội tụ → bất biến trước hoặc viết lại | hiệu năng → tiêu chí dừng
 → hết trần: P2/partial → TECH-DEBT | P0/P1 → dừng, owner quyết
 → bằng chứng trước/sau → PR → merge (task thường: điều phối | rủi ro: owner, gom 2–3 PR)
-→ xác nhận MERGED rồi mới xóa nhánh → cập nhật STATUS
+→ xác nhận MERGED rồi mới xóa nhánh → cập nhật STATUS → định kỳ scorecard: lỗi lặp → lint rule, lỗi agent → IMPOSSIBLE.md
 ```
 
 1. **Chọn task** theo thứ tự PLAN. Chạy 2–3 task song song, trộn rủi ro cao với thường; nhiều hơn thì máy local quá tải và test hạ tầng flake.
@@ -71,6 +74,8 @@ chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
    - Hết trần không gia hạn: P2/`partial` → `docs/TECH-DEBT.md`; P0/P1 → dừng, báo owner.
    - **Không hội tụ**: 2 vòng liên tiếp có P0/P1 *mới* trong cùng module/bất biến (không phải fix sai của vòng trước) → dừng vá. Fable viết bất biến tổng quát vào `## Rulings`; đổi nghiệp vụ thì cập nhật PLAN. Builder hiện thực bất biến kèm test bảng cho cả họ ca rồi mới chạy vòng kế. Vòng viết bất biến không tính vào trần.
    - Phản bác P1 bằng ADR không thắng reviewer trích nguyên văn AC. P1 từ chính sách mơ hồ → hỏi owner quyết chính sách.
+   - **Viết lại rẻ hơn vá**: nhánh đã rối (nhiều vòng, comment biện minh kiểu "giữ cho tương thích") thì bỏ nhánh, viết order sạch hơn từ bất biến đã chốt, builder làm lại từ base. Tốn ít hơn tiếp tục vá.
+   - Proof đỏ trước review thì trả builder tự sửa (không tính vòng review); chỉ gọi reviewer khi proof xanh.
 9. **Task hiệu năng** có tiêu chí dừng riêng:
    - đo trên máy yên (không pipeline/builder khác; ghi load average);
    - median và p95 của N ≥ 7 lần sau 2 warm-up; assertion dùng median;
@@ -98,10 +103,23 @@ Khi owner nói dừng, hoặc P0/P1 còn sau trần:
 2. Thêm dòng TD (kiểm số TD lớn nhất trên main mới nhất trước): nhánh + HEAD, finding mở nguyên văn, câu hỏi chính sách, đường đi tiếp (thường là order mới, tách nhỏ).
 3. Hỏi owner bằng tin nhắn thường; ghi trả lời vào `docs/review/<task>-owner.md`, cập nhật dòng TD, đưa vào `## Rulings` của order mới.
 
-## Phân loại rủi ro
+## Phân tầng rủi ro
 
-- Danh sách task (`risk-tasks.txt`) cộng regex đường dẫn (`risk-paths.txt`). Diff chạm đường dẫn rủi ro thì task tự nâng hạng.
-- Task rủi ro cao: builder Claude, 2 reviewer, owner merge, CODEOWNERS trên các thư mục.
+| Tầng | Khi nào | Proof | Reviewer | Merge |
+|---|---|---|---|---|
+| 0 — đảo được | Mọi file đổi khớp `TIER0_PATHS_RE` (docs, copy, comment) | không | 1 model | Điều phối, khi CI xanh |
+| 1 — thường | Còn lại | related | Codex | Điều phối |
+| 2 — một chiều | `risk-tasks.txt` hoặc diff chạm `risk-paths.txt` (auth, tiền, schema/migration, secret, deploy) | related + oracle | Codex + Claude | Owner |
+
+Diff chạm đường dẫn rủi ro luôn nâng lên tầng 2, kể cả khi task không nằm trong danh sách.
+
+**PR nhỏ**: preflight chặn diff > `MAX_DIFF_LINES` (mặc định 400 dòng, không tính test và file sinh). Lớn hơn thì tách task, hoặc owner ghi `Large diff: <lý do> (owner <ngày>)` vào order. Diff nhỏ là điều kiện để reviewer và owner đọc thật.
+
+## Hàng rào cho builder
+
+- Hook `.claude/hooks/guard.sh` (mẫu `kit/.claude/settings.hooks.example.json`): khóa oracle, chặn đọc/ghi secret (`.env`, key, credentials), chặn lệnh một chiều (`terraform apply`, deploy prod, force-push main).
+- Chạy dài trong sandbox/worktree riêng; không cấp secret thật cho agent.
+- `docs/IMPOSSIBLE.md`: lỗi agent làm không được ổn định (chép hash, vá từng ca…), kèm cách thử lại. Thử lại khi đổi model builder/reviewer; đóng dòng khi pass.
 
 ## Known traps khởi đầu (hệ thống tiền/trạng thái)
 
@@ -132,6 +150,10 @@ Mỗi dự án có `docs/OPERATIONS.md` (mẫu `kit/docs/OPERATIONS.md`): vai tr
 2. Liệt kê PR mở kèm check, hồ sơ review mới nhất, PR chờ owner.
 3. Chia 3 nhóm: **Owner cần làm**, **Điều phối tự làm**, **Đang chờ bên ngoài**.
 4. Gom mọi câu hỏi vào một tin nhắn, rồi tiếp tục việc tự làm được.
+
+## Tham khảo bên ngoài
+
+`references/external-ai-native-sdlc.md`: đối chiếu với bài "AI-native SDLC" (eldan.ai) — artifact theo giai đoạn, phễu review 5 lớp, tầng rủi ro 0/1/2, oracle khóa, scorecard. Quy trình này đã áp các điểm đó; phần khác biệt ghi trong file.
 
 ## Ngân sách lượt điều phối
 
