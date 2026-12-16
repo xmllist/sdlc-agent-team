@@ -69,7 +69,7 @@ else
   model="$CLAUDE_REVIEW_MODEL"; effort="default"; endpoint="claude-cli"
 fi
 
-if [[ $rc -ne 0 ]] || ! jq -e "$verdict_filter | type == \"object\" and has(\"findings\")" "$raw" >/dev/null 2>&1; then
+if [[ $rc -ne 0 ]] || ! jq -e "$verdict_filter | type == \"object\" and has(\"findings\") and ((.ac_coverage // []) | length) > 0" "$raw" >/dev/null 2>&1; then
   details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
   { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
   die "$who returned no structured verdict; details: $details"
