@@ -47,7 +47,7 @@ risk_kind() {
   local task="$1" wt="$2" base="$3" pat files
   grep -qE "^${task}([[:space:]]|$)" "$DISPATCHER/${RISK_TASKS_FILE:-.review/risk-tasks.txt}" 2>/dev/null && { echo risk; return; }
   files="$(git -C "$wt" diff --name-only "$base"...HEAD)"
-  pat="$(grep -vE '^\s*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null | paste -sd'|' -)"
+  pat="$({ grep -vE '^[[:space:]]*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null || true; } | paste -sd'|' -)"
   if [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files"; then echo risk; return; fi
   if [[ -n "${TIER0_PATHS_RE:-}" && -n "$files" ]] && ! grep -vqE "$TIER0_PATHS_RE" <<<"$files"; then echo tier0; return; fi
   echo normal

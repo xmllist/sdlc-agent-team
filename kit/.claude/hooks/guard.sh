@@ -14,6 +14,8 @@ input="$(cat)"
 tool="$(jq -r '.tool_name // ""' <<<"$input")"
 path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // .tool_input.path // ""' <<<"$input")"
 cmd="$(jq -r '.tool_input.command // ""' <<<"$input")"
+# Join backslash-newline continuations and newlines so a split command is matched as the shell runs it.
+bsnl=$'\\\n'; nl=$'\n'; cmd="${cmd//"$bsnl"/}"; cmd="${cmd//"$nl"/ ; }"
 rel="${path#"$root"/}"
 
 block() { echo "BLOCKED by .claude/hooks/guard.sh: $*" >&2; exit 2; }

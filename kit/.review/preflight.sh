@@ -110,10 +110,20 @@ if [[ -n "$base" ]]; then
       [[ $missing -gt 5 ]] && abad "… $((missing - 5)) more evidence images missing"
       [[ $missing -eq 0 ]] && ok "evidence for every screen × state × width"
       [[ -f "$wt/$ev/divergences.md" ]] && ok "divergences listed" || abad "missing $ev/divergences.md (write 'None.' if the build matches)"
-      code_last="$(last_touch "$wt" "$base" "$UI_PATHS_RE")"; ev_last="$(last_touch "$wt" "$base" "^$ev/")"
-      # Strictly later: screenshots committed with the code they show cannot prove they were taken from it.
-      if [[ "$ev_last" -gt "$code_last" ]]; then ok "evidence captured after the last UI change"
-      else abad "evidence is not newer than UI commit #$code_last; recapture from HEAD in a later commit"
+      # Every required image must be committed strictly after the last UI change: screenshots committed
+      # with (or before) the code they show cannot prove they were taken from it.
+      code_last="$(last_touch "$wt" "$base" "$UI_PATHS_RE")"; stale=()
+      while IFS=$'\t' read -r scr _ states widths; do
+        [[ "$scr" == '!BAD' ]] && continue
+        read -ra st_list <<<"${states//,/ }"; read -ra w_list <<<"${widths//,/ }"
+        for st in "${st_list[@]}"; do for w in "${w_list[@]}"; do
+          f="$(cd "$wt" && compgen -G "$ev/$scr-$st-$w.*" | head -1 || true)"; [[ -z "$f" ]] && continue
+          fre="$(sed 's/[][\.*^$+?(){}|/]/\\&/g' <<<"$f")"
+          [[ "$(last_touch "$wt" "$base" "^$fre\$")" -gt "$code_last" ]] || stale+=("$f")
+        done; done
+      done <<<"$rows"
+      if [[ ${#stale[@]} -eq 0 ]]; then ok "evidence captured after the last UI change"
+      else abad "evidence is not newer than UI commit #$code_last; recapture from HEAD in a later commit: ${stale[*]:0:5}"
       fi
     fi
     if [[ -n "${UI_BANNED_RE:-}" ]]; then
@@ -122,7 +132,7 @@ if [[ -n "$base" ]]; then
     fi
   fi
   if has '(^|/)migrations?/' "$diff"; then
-    has '^- ' "$(section "$order" "Migration regressions")" && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
+    has '^- ' "$(section "$order" "Migration regressions")" && ok "Migration regressions listed" || abad "diff has a migration; order needs '## Migration regressions'"
   fi
 else
   bad "base does not resolve (PROOF_BASE, 'Base:' line or $DEFAULT_BASE)"

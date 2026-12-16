@@ -19,7 +19,7 @@ tasks="$(R diff --name-only "$from" "$to" -- "$REVIEW_DIR" | sed 's#.*/##' | sed
 reasons=(); tier=0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 files="$(R diff --name-only "$from" "$to")"
-pat="$(grep -vE '^\s*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null | paste -sd'|' -)"
+pat="$({ grep -vE '^[[:space:]]*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null || true; } | paste -sd'|' -)"
 [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files" && { tier=2; echo "INFO range touches a risk path"; }
 [[ -n "$files" && $tier -lt 2 ]] && grep -vqE "$TIER0_PATHS_RE" <<<"$files" && tier=1
 
