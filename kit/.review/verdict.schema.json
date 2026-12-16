@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings", "ac_coverage", "not_checked"],
+  "properties": {
+    "summary": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "category", "file", "line", "title", "failure_scenario", "fix"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["P0", "P1", "P2", "nit"] },
+          "category": {
+            "type": "string",
+            "enum": ["money", "security", "invariant", "concurrency", "correctness", "ac-gap", "test-quality", "i18n", "architecture", "slop"]
+          },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "title": { "type": "string" },
+          "failure_scenario": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    },
+    "ac_coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ac", "status", "evidence"],
+        "properties": {
+          "ac": { "type": "string" },
+          "status": { "type": "string", "enum": ["covered", "partial", "missing"] },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "not_checked": { "type": "array", "items": { "type": "string" } }
+  }
+}

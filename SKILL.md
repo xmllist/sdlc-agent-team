@@ -1,0 +1,146 @@
+---
+name: sdlc-agent-team
+description: Quy trình SDLC cho một đội agent AI làm phần mềm có rủi ro cao (tiền, bảo mật, dữ liệu) dưới một owner con người — điều phối (Opus) giao builder viết, hai reviewer khác hãng chấm độc lập bằng JSON verdict, proof bằng script không có model, owner chỉ duyệt merge rủi ro/UI/việc không đảo được. Không gắn với stack hay dự án nào; kèm kit khởi tạo (`kit/bootstrap.sh`) cho repo mới. Dùng khi người dùng muốn dựng hoặc chạy quy trình phát triển nhiều agent, viết order cho builder, thiết lập review độc lập, chạy proof, chạy song song nhiều task bằng worktree, gom duyệt merge, chạy wave, chỉnh workflow agent, hoặc hỏi "giờ làm gì tiếp", "task tiếp theo", "chạy pipeline", "review task", "dựng quy trình dev cho dự án mới". Dùng cả khi người dùng nói sdlc, dev loop, maker-checker cho code, codex review, fable review, proof log, wave PR.
+---
+
+# SDLC cho đội agent
+
+Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ thu/chi hộ VND, 19/11–16/12/2026: hơn 150 PR, 8 milestone, hơn 300 vòng review) — xem `references/case-study-thuhochiho.md`. Template ở `references/templates.md`. Kit khởi tạo ở `kit/` (xem `kit/README.md`).
+
+**Thứ tự ưu tiên khi mâu thuẫn:** lời owner trong phiên > `docs/OPERATIONS.md` của dự án > memory dự án > skill này.
+
+## Nguyên tắc bất biến
+
+1. **Người dựng không tự chấm bài mình.** Review chạy ở phiên riêng, read-only, trả JSON theo schema để máy kiểm được.
+2. **Proof không có model.** Điều phối tự chạy lệnh shell trên một HEAD đã commit, cố định; log đưa reviewer. Không dùng log builder đưa, không để model tóm tắt proof.
+3. **Test viết từ AC trước code.** Mỗi AC có test đỏ rồi mới xanh.
+4. **Ghim model người chấm.** Model, effort, endpoint truyền trên dòng lệnh và ghi vào từng hồ sơ review.
+5. **Hai reviewer khác hãng cho việc rủi ro cao** (tiền, ký số, phân quyền, migration). Một model chạy hai lần không phải hai reviewer.
+6. **Không để model chép giá trị máy kiểm.** Hash, blob, SHA, ID cần khớp tuyệt đối thì ràng bằng hằng trong schema hoặc script tự điền; model chép tay sẽ sai một ký tự và tốn cả vòng.
+7. **Owner chỉ chặn ở chỗ thật sự cần người:** merge rủi ro cao, UI, việc không đảo được hoặc gửi ra ngoài, quyết định kinh doanh/pháp lý. Còn lại điều phối hoặc agent quyết định được ủy quyền (Fable) tự làm.
+8. **Không bao giờ chặn cả đội để chờ một câu hỏi.** Hỏi bằng tin nhắn thường; việc khác vẫn chạy.
+9. **Chỉ dùng dữ liệu giả.** Diff và ảnh đều gửi lên nhà cung cấp model.
+10. **Trần mặc định 3 vòng review mỗi task;** quá trần thì mỗi vòng cần owner gia hạn, và từ vòng 5 phải áp quy tắc không hội tụ trước.
+11. **Proof chỉ chạy test liên quan.** Không tự chuyển sang full; full regression/e2e chạy một lần ở cổng cuối dự án.
+12. **Reviewer chặn phải để lại lý do đọc được.** Verdict fail luôn kèm chi tiết có giới hạn (sidecar) để điều phối chẩn đoán, không đoán từ mã lỗi.
+
+## Vai trò
+
+| Vai trò | Mặc định | Ghi chú |
+|---|---|---|
+| Owner | Người | Duyệt merge rủi ro cao, UI, việc không đảo được, quyết định kinh doanh |
+| Điều phối | Opus, phiên chính | Chọn task, viết order, chạy pipeline, gate, PR, merge task thường |
+| Builder | Model Claude mạnh nhất đang khả dụng (worker riêng); Codex worker cho task thường khi token Claude cạn | Mỗi task một worktree và một nhánh. Không cố định một model: gateway có thể sập |
+| Reviewer 1 | Codex CLI, model/effort ghim | `codex exec -s read-only --ephemeral --output-schema` |
+| Reviewer 2 | Fable (hoặc Opus) qua `claude -p --restricted --tools Read,Grep,Glob` | Chỉ cho task rủi ro cao |
+| Người quyết kỹ thuật | Fable agent | Kiến trúc, edge case, bất biến, miễn AC; ghi "Rn (Fable, ngày)" |
+
+## Vòng một task
+
+```
+chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
+→ order (AC nguyên văn, Invariants, Files, AC tests, Known traps, regressions) → câu hỏi mở → Fable
+→ builder: test đỏ → code → xanh (worktree riêng)
+→ điều phối tự soát Known traps → preflight
+→ pipeline <task>: proof related (HEAD cố định) → proof-check → reviewer(s) song song → gate → hồ sơ
+→ P0/P1 sửa, P2 sửa hoặc trả lời → pipeline lại
+→ trần 3 vòng | không hội tụ → bất biến trước | hiệu năng → tiêu chí dừng
+→ hết trần: P2/partial → TECH-DEBT | P0/P1 → dừng, owner quyết
+→ bằng chứng trước/sau → PR → merge (task thường: điều phối | rủi ro: owner, gom 2–3 PR)
+→ xác nhận MERGED rồi mới xóa nhánh → cập nhật STATUS
+```
+
+1. **Chọn task** theo thứ tự PLAN. Chạy 2–3 task song song, trộn rủi ro cao với thường; nhiều hơn thì máy local quá tải và test hạ tầng flake.
+   - **Gate hai tầng.** Task thường gom lát 3–5 (manifest `.review/slices/<id>.txt`): 1 pipeline, 1 review, 1 PR. Task rủi ro giữ gate riêng. Diff lát chạm đường dẫn rủi ro thì tự tách ra.
+   - Task sửa chính tooling proof/review không gộp lát: selector fail-closed khi diff chứa nguồn của chính nó.
+2. **Order** theo `references/templates.md#order`. AC chép nguyên văn từ PLAN. `## Files` là ranh giới cứng. `## AC tests` mỗi dòng `- AC<n>: <file test> :: <một phần tên test>`. Task tiền/trạng thái có `## Invariants`: mệnh đề kiểm được ("với mọi X trong snapshot đầy đủ … thì …"), mỗi mệnh đề có test bảng/property.
+3. **Câu hỏi mở**: giao Fable với đủ dữ kiện, phương án, ràng buộc. Ghi vào `## Rulings`. Chỉ lên owner khi Fable còn vướng.
+4. **Builder** nhận brief mở đầu bằng header `Task: <id> | Worktree: <tuyệt đối> | Dispatch: <id>`. Worker từ chối nếu task ID không khớp worktree của mình. Đường dẫn luôn tuyệt đối. Cần file ngoài phạm vi thì dừng và báo.
+5. **Tự soát Known traps + preflight** trước khi gọi reviewer (mỗi vòng reviewer tốn nhiều phút). Preflight chỉ đọc, < 5 giây: worktree sạch, dispatcher sạch đúng base, base là tổ tiên HEAD, commit subject hợp lệ, không còn output cũ, order đủ mục, selector khớp tên test thật.
+6. **Proof**: script từ chối worktree bẩn, từ chối khi HEAD đổi trong lúc chạy, ghi máy/runtime/số worker vào log. Rồi `proof-check` (script của checkout điều phối, không của nhánh ứng viên) chống giả kết quả:
+   - so base với HEAD: file test bị xóa, thêm `skip`/`only`/`todo`, sửa config runner;
+   - đọc report test runner: file test không chạy, test fail hoặc skip;
+   - khớp `## AC tests`: mỗi AC có ít nhất một test đã pass.
+
+   **Phạm vi**: mặc định related (lint/format file đổi, typecheck package đổi, test liên quan, AC tests), 1 worker. Không tự sang full. Không xác định được phạm vi an toàn thì dừng và sửa order. Test mạng ngoài hoãn trong dev (ghi "chưa chạy", giữ test).
+
+   **Base khác main** (wave/milestone cục bộ, tooling chưa lên main): đặt `PROOF_BASE=<sha>` hoặc `Base: <sha>` trong order, và chạy pipeline từ một checkout điều phối sạch đặt **đúng tại SHA đó**, để checker/selector/gate là bản của base. Không dùng nhánh ứng viên làm điều phối. Ghi SHA base vào PR.
+7. **Gate**: chặn nếu có P0/P1 ở bất kỳ reviewer nào, hoặc AC chưa `covered`. Owner miễn được AC `partial` bằng `<task>-owner.md` ở checkout điều phối; không bao giờ miễn `missing`, P0, P1.
+8. **Số vòng.**
+   - Trần mặc định 3. Quá trần: mỗi vòng thêm cần một dòng "Rn gia hạn bởi owner <ngày giờ>" trong order; PR ghi tổng số vòng và lý do.
+   - Hết trần không gia hạn: P2/`partial` → `docs/TECH-DEBT.md`; P0/P1 → dừng, báo owner.
+   - **Không hội tụ**: 2 vòng liên tiếp có P0/P1 *mới* trong cùng module/bất biến (không phải fix sai của vòng trước) → dừng vá. Fable viết bất biến tổng quát vào `## Rulings`; đổi nghiệp vụ thì cập nhật PLAN. Builder hiện thực bất biến kèm test bảng cho cả họ ca rồi mới chạy vòng kế. Vòng viết bất biến không tính vào trần.
+   - Phản bác P1 bằng ADR không thắng reviewer trích nguyên văn AC. P1 từ chính sách mơ hồ → hỏi owner quyết chính sách.
+9. **Task hiệu năng** có tiêu chí dừng riêng:
+   - đo trên máy yên (không pipeline/builder khác; ghi load average);
+   - median và p95 của N ≥ 7 lần sau 2 warm-up; assertion dùng median;
+   - order chia ngân sách theo pha, cộng lại bằng tổng;
+   - dừng và trình owner khi 2 vòng liên tiếp median không giảm ≥ 10 %, hoặc profile cho thấy phần còn lại nằm ngoài `## Files`. Lựa chọn: mở order mở rộng phạm vi, đổi ngân sách, hoãn vào TECH-DEBT;
+   - không chạy volume lớn trước khi single-unit đạt ổn định 3 lần liên tiếp.
+10. **PR** có bằng chứng trước/sau (ảnh màn hình với UI; test đỏ→xanh và bảng trạng thái với backend), số vòng review, TD đã ghi, việc chưa chạy.
+11. **Merge**: retry một lần nếu bị từ chối thoáng qua. Dùng `--match-head-commit <sha đã proof>`. Chỉ dọn nhánh sau khi đã thấy `state == MERGED`, không nối bằng `&&` sau lệnh merge. Builder không bao giờ merge.
+
+## Chế độ wave
+
+Dùng khi một milestone có nhiều task phụ thuộc nhau, hoặc tooling sửa giữa chừng chưa lên main.
+
+1. Mỗi task vẫn qua pipeline riêng trên base cục bộ (xem `PROOF_BASE`), hồ sơ review commit trên nhánh task.
+2. Gộp các nhánh đã pass vào `<owner>/<Mx>-wave` bằng `merge --no-ff` (hồ sơ review cherry-pick nếu nằm ngoài). Chạy proof related cho hợp các suite liên quan.
+3. Ghi P2 còn lại và task chưa xong vào TECH-DEBT (nhánh + HEAD, finding nguyên văn, đường đi tiếp); cập nhật STATUS.
+4. Một PR wave; body liệt kê từng task, vòng review cuối, proof tổng, TD mở, việc chưa chạy. Gate CI thiết kế cho PR một task sẽ đỏ với PR wave — ghi rõ, owner merge ngoại lệ.
+5. Task chưa xong giữ nhánh riêng (commit WIP trước khi rời), không đưa vào wave.
+
+## Đóng gói task kẹt
+
+Khi owner nói dừng, hoặc P0/P1 còn sau trần:
+
+1. Commit hồ sơ các vòng lên nhánh task. Không merge, không xóa nhánh.
+2. Thêm dòng TD (kiểm số TD lớn nhất trên main mới nhất trước): nhánh + HEAD, finding mở nguyên văn, câu hỏi chính sách, đường đi tiếp (thường là order mới, tách nhỏ).
+3. Hỏi owner bằng tin nhắn thường; ghi trả lời vào `docs/review/<task>-owner.md`, cập nhật dòng TD, đưa vào `## Rulings` của order mới.
+
+## Phân loại rủi ro
+
+- Danh sách task (`risk-tasks.txt`) cộng regex đường dẫn (`risk-paths.txt`). Diff chạm đường dẫn rủi ro thì task tự nâng hạng.
+- Task rủi ro cao: builder Claude, 2 reviewer, owner merge, CODEOWNERS trên các thư mục.
+
+## Known traps khởi đầu (hệ thống tiền/trạng thái)
+
+- **Binding**: bằng chứng gắn đúng đối tượng, người làm, đích, thời điểm; chữ ký gắn với byte trong DB.
+- **Freshness**: đọc lại trạng thái ngay lúc quyết định.
+- **Race**: lock trên cùng khóa, test hai kết nối.
+- **Blank/boundary**: rỗng, khoảng trắng, 0/1/max±1, JSON sai kiểu, thời điểm tương lai, Unicode lách kiểm tra.
+- **Database-owned facts**: thời gian từ DB, test không ghi cứng ngày; test nhạy nửa đêm thì ghi giờ chạy an toàn.
+- **Every path**: mỗi từ chối có mã lỗi riêng và test riêng; assertion khớp mã lỗi, không `toThrow()` trần.
+- **Role/tenant**: test chạy bằng role hạn chế; kiểm quyền migration bằng role production.
+- **Snapshot/carry**: ID vắng mặt trong snapshot đầy đủ phải có quy tắc thống nhất (đóng / giữ / lỗi), viết thành bất biến trước khi vá từng ca.
+- **Tiền**: chỉ số nguyên đơn vị nhỏ nhất; `bigint` qua JSON thống nhất một kiểu.
+
+## Hạ tầng
+
+- **CI**: không có ngân sách hosted thì runner self-hosted; ghi OS và số worker. Kết quả local không coi là check hosted đã pass. Quota artifact có thể làm đỏ check dù code đúng — ghi rõ trong PR.
+- **Flake hạ tầng**: chạy riêng suite đó 3 lần để chứng minh rồi giảm worker; không sửa test cho qua.
+- **Input reviewer có giới hạn** (Codex khoảng 1M ký tự): loại bằng chứng sinh tự động khỏi diff, hoặc tách PR.
+- **Commitlint**: scope task có hậu tố (`M8-T4-A`) thường bị từ chối; hoặc mở regex, hoặc quy ước dùng scope cha.
+
+## File vận hành owner chỉnh
+
+Mỗi dự án có `docs/OPERATIONS.md` (mẫu `kit/docs/OPERATIONS.md`): vai trò, vòng task, rủi ro, review, proof, CI, quyết định, dữ liệu/UI, bảng **Núm chỉnh**, sự cố thường gặp, nhật ký đổi quy tắc. Điều phối đọc đầu mỗi phiên. Khi owner đổi quy tắc, cập nhật cả file này và memory; đừng để quy tắc trên giấy khác thực tế (ví dụ trần vòng, model builder, số worker).
+
+## Khi owner hỏi "giờ làm gì?"
+
+1. Fetch remote; so main local với remote.
+2. Liệt kê PR mở kèm check, hồ sơ review mới nhất, PR chờ owner.
+3. Chia 3 nhóm: **Owner cần làm**, **Điều phối tự làm**, **Đang chờ bên ngoài**.
+4. Gom mọi câu hỏi vào một tin nhắn, rồi tiếp tục việc tự làm được.
+
+## Ngân sách lượt điều phối
+
+Mỗi lượt điều phối đọc lại toàn bộ ngữ cảnh, nên việc cơ học gộp thành script: một lệnh `pipeline.sh <task> <worktree>` chạy nền (preflight → proof → proof-check → reviewer song song → gate → hồ sơ → tóm tắt ngắn). Mục tiêu khoảng 5 lượt mỗi task không có quyết định. Đào log giao subagent rẻ hơn. Không chạy việc chắc chắn hỏng.
+
+## Dựng cho dự án mới
+
+```bash
+~/.claude/skills/sdlc-agent-team/kit/bootstrap.sh /path/to/repo
+```
+
+Rồi sửa `.review/config.env` (lệnh test/lint/typecheck, regex task ID, model reviewer), `.review/review-prompt.md` (bối cảnh và thang mức độ của dự án), `risk-*.txt`, `docs/OPERATIONS.md`. Chi tiết: `kit/README.md`.

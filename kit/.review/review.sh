@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Independent read-only review of one task by a pinned model. Same prompt and schema for both
+# reviewers so verdicts compare line by line.
+# Usage: .review/review.sh <codex|claude> <task> <worktree> <base-sha> [proof-log]
+# Writes <worktree>/docs/review/<task>[-claude]-r<N>.{json,md}. The script, not the model, fills
+# reviewer, base and head, so no model ever copies a hash.
+# On a reviewer error a bounded excerpt (16 KB) is kept in .review/tmp/details/ for diagnosis.
+# Exit 0 = no P0/P1 and every AC covered (before owner waivers), 1 = blocking, 2 = could not run.
+source "$(dirname "$0")/lib.sh"
+who="${1:?usage: review.sh <codex|claude> <task> <worktree> <base> [proof-log]}"
+task="${2:?task}"; check_task "$task"
+wt="$(worktree_of "${3:?worktree}")"; base="${4:?base}"; proof_log="${5:-}"
+need jq
+order="$(order_file "$wt" "$task")"
+head="$(git -C "$wt" rev-parse HEAD)"
+out_dir="$wt/$REVIEW_DIR"; mkdir -p "$out_dir" "$TMP_DIR/details"
+case "$who" in
+  codex) need codex; suffix="" ;;
+  claude) need claude; suffix="-claude" ;;
+  *) die "reviewer must be codex or claude" ;;
+esac
+
+diff="$(git -C "$wt" diff "$base"...HEAD -- . "${DIFF_EXCLUDES[@]}")"
+[[ -n "$diff" ]] || die "no diff against $base"
+(( ${#diff} <= MAX_DIFF_CHARS )) || die "diff is ${#diff} chars (> $MAX_DIFF_CHARS); split the PR or exclude generated evidence"
+ac="$(numbered_ac "$order")"; [[ -n "$ac" ]] || die "no AC in $order"
+invariants="$(section "$order" Invariants)"
+rulings="$(section "$order" Rulings)"
+
+n=1; while [[ -e "$out_dir/${task}${suffix}-r${n}.json" ]]; do n=$((n + 1)); done
+json="$out_dir/${task}${suffix}-r${n}.json"; md="${json%.json}.md"
+raw="$TMP_DIR/${who}-${task}-r${n}.raw"
+
+prompt="$(TASK="$task" AC="$ac" awk '{gsub(/\{\{TASK\}\}/,ENVIRON["TASK"]); gsub(/\{\{AC\}\}/,ENVIRON["AC"]); print}' "$KIT_DIR/review-prompt.md")"
+[[ -n "$invariants" ]] && prompt+=$'\n\nInvariants the change must hold (from the order):\n'"$invariants"
+[[ -n "$rulings" ]] && prompt+=$'\n\nBinding rulings recorded in the order (do not re-litigate; flag only violations):\n'"$rulings"
+prompt+=$'\n\nBase: '"$base"$'. HEAD: '"$head"'.'
+if [[ -n "$proof_log" ]]; then
+  [[ -f "$proof_log" ]] || die "proof log not found: $proof_log"
+  digest="$( { head -n 30 "$proof_log"; grep -aE '(^| )(✓|×|PASS|FAIL|ok|not ok) |Tests? +[0-9]+|^## |# Finished' "$proof_log" | tail -n 400; tail -n 40 "$proof_log"; } | iconv -c -f UTF-8 -t UTF-8 )"
+  prompt+=$'\n\nThe dispatcher (not the builder) ran the proof on this HEAD. Use it as runtime evidence; quote lines you rely on.\n<proof-log>\n'"$digest"$'\n</proof-log>'
+fi
+
+rc=0
+if [[ "$who" == codex ]]; then
+  pin=(-m "$CODEX_MODEL" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
+  [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
+  printf '%s\n' "$diff" | codex exec -C "$wt" -s read-only --ephemeral "${pin[@]}" \
+    --output-schema "$KIT_DIR/verdict.schema.json" -o "$raw" "$prompt" >"$raw.log" 2>&1 || rc=$?
+  verdict_filter='.'
+  model="$CODEX_MODEL"; effort="$CODEX_EFFORT"; endpoint="${CODEX_ENDPOINT:-default}"
+else
+  { printf '%s\n\nYou may Read, Grep and Glob the repository. The diff follows.\n<diff>\n%s\n</diff>\n' "$prompt" "$diff"; } \
+    | (cd "$wt" && claude -p --model "$CLAUDE_REVIEW_MODEL" --restricted --tools "Read,Grep,Glob" \
+        --no-session-persistence --output-format json --json-schema "$(jq -c . "$KIT_DIR/verdict.schema.json")") \
+    >"$raw" 2>"$raw.log" || rc=$?
+  verdict_filter='.structured_output'
+  model="$CLAUDE_REVIEW_MODEL"; effort="default"; endpoint="claude-cli"
+fi
+
+if [[ $rc -ne 0 ]] || ! jq -e "$verdict_filter | type == \"object\" and has(\"findings\")" "$raw" >/dev/null 2>&1; then
+  details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
+  { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
+  die "$who returned no structured verdict; details: $details"
+fi
+
+jq --arg tool "$who" --arg model "$model" --arg effort "$effort" --arg endpoint "$endpoint" \
+   --arg base "$base" --arg head "$head" --arg task "$task" --argjson round "$n" \
+   "$verdict_filter + {task:\$task, round:\$round, base:\$base, head:\$head,
+     reviewer:{tool:\$tool, model:\$model, effort:\$effort, endpoint:\$endpoint}}" "$raw" >"$json"
+
+{
+  echo "# Review $task round $n ($who)"
+  echo
+  echo "Base \`${base:0:10}\` · HEAD \`${head:0:10}\` · Reviewer \`$model\` (effort \`$effort\`, endpoint \`$endpoint\`)"
+  echo
+  jq -r '.summary' "$json"; echo
+  echo "| Sev | Category | Location | Finding | Failure scenario | Fix |"
+  echo "|---|---|---|---|---|---|"
+  jq -r '.findings | sort_by(.severity)[] | "| \(.severity) | \(.category) | `\(.file):\(.line)` | \(.title) | \(.failure_scenario) | \(.fix) |"' "$json"
+  echo; echo "## AC coverage"
+  jq -r '.ac_coverage[] | "- [\(.status)] \(.ac) — \(.evidence)"' "$json"
+  echo; echo "## Not checked"
+  jq -r '.not_checked[] | "- \(.)"' "$json"
+} >"$md"
+
+blocking="$(jq '[.findings[] | select(.severity=="P0" or .severity=="P1")] | length' "$json")"
+uncovered="$(jq '[.ac_coverage[] | select(.status!="covered")] | length' "$json")"
+echo "review: ${md#"$wt"/} (P0+P1=$blocking, AC not covered=$uncovered)"
+[[ "$blocking" -eq 0 && "$uncovered" -eq 0 ]]

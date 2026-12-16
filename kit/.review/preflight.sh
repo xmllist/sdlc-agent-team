@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Read-only checks before spending a pipeline run. Prints OK/FAIL per line.
+# Usage: .review/preflight.sh <task> <worktree>    Exit 0 = all OK, 1 = at least one FAIL.
+source "$(dirname "$0")/lib.sh"
+task="${1:?usage: preflight.sh <task> <worktree>}"; check_task "$task"
+wt="$(worktree_of "${2:?worktree}")"
+order="$(order_file "$wt" "$task")"
+fails=0
+ok() { echo "OK   $*"; }
+bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+[[ "$wt" != "$DISPATCHER" ]] && ok "worktree is not the dispatcher" || bad "pass the task worktree, not the dispatcher checkout"
+[[ -f "$order" ]] && ok "order $ORDERS_DIR/$task.md" || { bad "order not found: $order"; echo "preflight: $fails failed"; exit 1; }
+head -1 "$order" | grep -qE "^# Order ${task}( |$)" && ok "order title" || bad "first line must be '# Order $task — <title>'"
+is_clean "$wt" && ok "worktree clean, HEAD committed" || bad "worktree has uncommitted or untracked files"
+is_clean "$DISPATCHER" && ok "dispatcher clean" || bad "dispatcher checkout has local changes (owner files must be committed)"
+
+base="$(resolve_base "$wt" "$order" 2>/dev/null)" || base=""
+if [[ -n "$base" ]]; then
+  ok "base ${base:0:10}"
+  git -C "$wt" merge-base --is-ancestor "$base" HEAD && ok "base is an ancestor of HEAD" || bad "base is not an ancestor of HEAD (rebase or set PROOF_BASE)"
+  [[ "$(git -C "$DISPATCHER" rev-parse HEAD)" == "$base" ]] && ok "dispatcher HEAD == base" \
+    || bad "dispatcher HEAD $(git -C "$DISPATCHER" rev-parse --short HEAD) != base ${base:0:7}; detach the dispatcher at the base so checker and gate are the base's copies"
+  diff="$(git -C "$wt" diff --name-only "$base"...HEAD)"
+  [[ -n "$diff" ]] && ok "diff has $(wc -l <<<"$diff" | tr -d ' ') files" || bad "empty diff against base"
+  if command -v npx >/dev/null && [[ -f "$wt/commitlint.config.js" || -f "$wt/commitlint.config.mjs" || -f "$wt/.commitlintrc.json" ]]; then
+    (cd "$wt" && npx --no-install commitlint --from "$base" --to HEAD >/dev/null 2>&1) && ok "commit subjects pass commitlint" || bad "commitlint rejects a commit subject (scope with stage suffix?)"
+  fi
+  if grep -qE '(^|/)migrations?/' <<<"$diff"; then
+    section "$order" "Migration regressions" | grep -qE '^- ' && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
+  fi
+else
+  bad "base does not resolve (PROOF_BASE, 'Base:' line or $DEFAULT_BASE)"
+fi
+
+ac_n="$(numbered_ac "$order" | wc -l | tr -d ' ')"
+[[ "$ac_n" -gt 0 ]] && ok "$ac_n AC lines" || bad "order has no '## AC' list"
+while IFS= read -r row; do
+  [[ -z "$row" ]] && continue
+  file="$(sed -E 's/^- AC[0-9]+: *([^ ]+) *::.*/\1/' <<<"$row")"
+  name="$(sed -E 's/^.*:: *//' <<<"$row")"
+  if [[ ! -f "$wt/$file" ]]; then bad "AC test file missing: $file"
+  elif ! grep -qF -- "$name" "$wt/$file"; then bad "AC test name not found in $file: $name"
+  fi
+done < <(section "$order" "AC tests" | grep -E '^- AC[0-9]+:')
+section "$order" "AC tests" | grep -qE '^- AC[0-9]+:' && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
+
+sha7="$(git -C "$wt" rev-parse --short=7 HEAD)"
+compgen -G "$TMP_DIR/proof-${task}-${sha7}.*" >/dev/null && echo "NOTE old outputs for $task@$sha7 will be archived by pipeline.sh" || true
+
+echo "preflight: $([[ $fails -eq 0 ]] && echo pass || echo "$fails failed")"
+[[ $fails -eq 0 ]]

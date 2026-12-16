@@ -1,0 +1,4 @@
+# Extended regex per line; a diff touching any path upgrades the task to high risk.
+(^|/)migrations?/
+(^|/)(ledger|payments?|billing|auth|crypto|keys?)/
+(^|/)\.review/
