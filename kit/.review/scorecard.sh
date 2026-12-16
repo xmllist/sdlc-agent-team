@@ -12,8 +12,9 @@ shopt -s nullglob
 records=("$dir"/*-r[0-9]*.json)
 [[ ${#records[@]} -gt 0 ]] || die "no review records in $dir"
 
-jq -s --argjson cap "$ROUND_CAP" '
-  map(select(.task and .round and .findings))
+jq -n --argjson cap "$ROUND_CAP" '
+  [inputs | . + {round: (.round // (input_filename | capture("-r(?<n>[0-9]+)\\.json$").n | tonumber))}]
+  | map(select(.task and .round and .findings))
   | group_by(.task)
   | map({
       task: .[0].task,

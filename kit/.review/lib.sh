@@ -45,9 +45,9 @@ numbered_ac() {
 #   normal (tier 1): everything else
 risk_kind() {
   local task="$1" wt="$2" base="$3" pat files
-  grep -qE "^${task}([[:space:]]|$)" "$KIT_DIR/risk-tasks.txt" 2>/dev/null && { echo risk; return; }
+  grep -qE "^${task}([[:space:]]|$)" "$DISPATCHER/${RISK_TASKS_FILE:-.review/risk-tasks.txt}" 2>/dev/null && { echo risk; return; }
   files="$(git -C "$wt" diff --name-only "$base"...HEAD)"
-  pat="$(grep -vE '^\s*(#|$)' "$KIT_DIR/risk-paths.txt" 2>/dev/null | paste -sd'|' -)"
+  pat="$(grep -vE '^\s*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null | paste -sd'|' -)"
   if [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files"; then echo risk; return; fi
   if [[ -n "${TIER0_PATHS_RE:-}" && -n "$files" ]] && ! grep -vqE "$TIER0_PATHS_RE" <<<"$files"; then echo tier0; return; fi
   echo normal
@@ -86,4 +86,10 @@ last_touch() {
     git -C "$1" diff-tree --no-commit-id --name-only -r "$c" | grep -qE "$3" && at=$i
   done < <(git -C "$1" rev-list --reverse --no-merges "$2"..HEAD)
   echo "$at"
+}
+
+# artifacts_bind <task>: 0 when artifact checks bind this task (milestone >= ARTIFACTS_FROM_MILESTONE).
+artifacts_bind() {
+  local m; m="$(sed -nE 's/^M([0-9]+)-.*/\1/p' <<<"$1")"
+  [[ -z "$m" || "$m" -ge "${ARTIFACTS_FROM_MILESTONE:-0}" ]]
 }

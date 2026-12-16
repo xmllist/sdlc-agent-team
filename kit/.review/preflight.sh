@@ -9,19 +9,22 @@ fails=0
 tier=""
 ok() { echo "OK   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+# Artifact checks bind tasks of milestone >= ARTIFACTS_FROM_MILESTONE; earlier tasks get a NOTE.
+if artifacts_bind "$task"; then abad() { bad "$@"; }; else abad() { echo "NOTE (before M$ARTIFACTS_FROM_MILESTONE) $*"; }; fi
+full() { [[ "$PREFLIGHT_CHECKS" == all ]]; }
 
 [[ "$wt" != "$DISPATCHER" ]] && ok "worktree is not the dispatcher" || bad "pass the task worktree, not the dispatcher checkout"
 [[ -f "$order" ]] && ok "order $ORDERS_DIR/$task.md" || { bad "order not found: $order"; echo "preflight: $fails failed"; exit 1; }
 head -1 "$order" | grep -qE "^# Order ${task}( |$)" && ok "order title" || bad "first line must be '# Order $task — <title>'"
 is_clean "$wt" && ok "worktree clean, HEAD committed" || bad "worktree has uncommitted or untracked files"
-is_clean "$DISPATCHER" && ok "dispatcher clean" || bad "dispatcher checkout has local changes (owner files must be committed)"
+full && { is_clean "$DISPATCHER" && ok "dispatcher clean" || bad "dispatcher checkout has local changes (owner files must be committed)"; }
 
 base="$(resolve_base "$wt" "$order" 2>/dev/null)" || base=""
 if [[ -n "$base" ]]; then
   ok "base ${base:0:10}"
   git -C "$wt" merge-base --is-ancestor "$base" HEAD && ok "base is an ancestor of HEAD" || bad "base is not an ancestor of HEAD (rebase or set PROOF_BASE)"
-  [[ "$(git -C "$DISPATCHER" rev-parse HEAD)" == "$base" ]] && ok "dispatcher HEAD == base" \
-    || bad "dispatcher HEAD $(git -C "$DISPATCHER" rev-parse --short HEAD) != base ${base:0:7}; detach the dispatcher at the base so checker and gate are the base's copies"
+  full && { [[ "$(git -C "$DISPATCHER" rev-parse HEAD)" == "$base" ]] && ok "dispatcher HEAD == base" \
+    || bad "dispatcher HEAD $(git -C "$DISPATCHER" rev-parse --short HEAD) != base ${base:0:7}; detach the dispatcher at the base so checker and gate are the base's copies"; }
   diff="$(git -C "$wt" diff --name-only "$base"...HEAD)"
   [[ -n "$diff" ]] && ok "diff has $(wc -l <<<"$diff" | tr -d ' ') files" || bad "empty diff against base"
   if command -v npx >/dev/null && [[ -f "$wt/commitlint.config.js" || -f "$wt/commitlint.config.mjs" || -f "$wt/.commitlintrc.json" ]]; then
@@ -30,16 +33,24 @@ if [[ -n "$base" ]]; then
   lines="$(diff_lines "$wt" "$base")"
   if [[ "$lines" -le "$MAX_DIFF_LINES" ]]; then ok "diff size $lines lines (cap $MAX_DIFF_LINES, tests excluded)"
   elif grep -qE '^Large diff: .*owner' "$order"; then ok "diff size $lines lines, owner-approved large diff"
-  else bad "diff is $lines lines (cap $MAX_DIFF_LINES, tests excluded); split the task or add 'Large diff: <reason> (owner <date>)' to the order"
+  else abad "diff is $lines lines (cap $MAX_DIFF_LINES, tests excluded); split the task or add 'Large diff: <reason> (owner <date>)' to the order"
   fi
   tier="$(risk_kind "$task" "$wt" "$base")"; echo "INFO tier: $tier"
   [[ -f "$TMP_DIR/oracle-${task}.txt" ]] && ok "test oracle locked" || echo "NOTE test oracle not locked (.review/oracle.sh lock $task <worktree>)"
+  if [[ -f "$TMP_DIR/oracle-${task}.txt" ]]; then
+    oc="$(sed -nE 's/^commit ([^ ]+).*/\1/p' "$TMP_DIR/oracle-${task}.txt" | head -1)"
+    while IFS= read -r f; do
+      [[ -z "$f" ]] && continue
+      a="$(git -C "$wt" rev-parse -q "$oc:$f" 2>/dev/null || echo absent)"; b="$(git -C "$wt" rev-parse -q "HEAD:$f" 2>/dev/null || echo absent)"
+      [[ "$a" == "$b" ]] || bad "locked test changed since ${oc:0:7}: $f"
+    done < <(sed -nE 's/^file (.+)$/\1/p' "$TMP_DIR/oracle-${task}.txt")
+  fi
   if [[ "$tier" != tier0 && "$INTENT_REQUIRED" == 1 ]]; then
     intent="$(sed -nE 's/^Intent: *`?([^` ]+).*/\1/p' "$order" | head -1)"
-    if [[ -z "$intent" ]]; then bad "order has no 'Intent: $INTENT_DIR/<Mx>.md' line"
-    elif [[ ! -f "$wt/$intent" ]]; then bad "intent not found: $intent"
+    if [[ -z "$intent" ]]; then abad "order has no 'Intent: $INTENT_DIR/<Mx>.md' line"
+    elif [[ ! -f "$wt/$intent" ]]; then abad "intent not found: $intent"
     elif ! grep -qE '^Success metric: *[^< ]' "$wt/$intent" || ! grep -qE '^Kill date: *[0-9]{4}-[0-9]{2}-[0-9]{2}' "$wt/$intent"; then
-      bad "intent $intent needs a filled 'Success metric:' and 'Kill date: YYYY-MM-DD'"
+      abad "intent $intent needs a filled 'Success metric:' and 'Kill date: YYYY-MM-DD'"
     else ok "intent $intent"
     fi
   fi
@@ -52,17 +63,17 @@ if [[ -n "$base" ]]; then
       [[ -z "$plan_at" ]] && grep -qxF "$plan" <<<"$names" && plan_at=$i
       if [[ -z "$code_at" ]] && grep -vE "$TEST_FILE_RE" <<<"$names" | grep -vqE "$TIER0_PATHS_RE"; then code_at=$i; fi
     done < <(git -C "$wt" rev-list --reverse --no-merges "$base"..HEAD)
-    if [[ ! -f "$wt/$plan" ]]; then bad "plan $plan missing (builder commits it before code)"
-    elif [[ -z "$plan_at" ]]; then bad "plan $plan exists but no commit in range adds it"
-    elif [[ -n "$code_at" && "$plan_at" -ge "$code_at" ]]; then bad "plan committed in commit #$plan_at, code already in commit #$code_at; plan must come first"
+    if [[ ! -f "$wt/$plan" ]]; then abad "plan $plan missing (builder commits it before code)"
+    elif [[ -z "$plan_at" ]]; then abad "plan $plan exists but no commit in range adds it"
+    elif [[ -n "$code_at" && "$plan_at" -ge "$code_at" ]]; then abad "plan committed in commit #$plan_at, code already in commit #$code_at; plan must come first"
     else ok "plan $plan committed before code"
     fi
   fi
   if [[ "$tier" != tier0 && "$DESIGN_REQUIRED" == 1 ]]; then
     design="$(sed -nE 's/^Design: *`?([^` ]+).*/\1/p' "$order" | head -1)"
-    if [[ -z "$design" ]]; then bad "order has no 'Design: $DESIGN_DIR/<Mx>.md' line"
-    elif [[ ! -f "$wt/$design" ]]; then bad "design not found: $design"
-    elif ! grep -qE '^Status: *(draft *$|approved [0-9]{4}-[0-9]{2}-[0-9]{2})' "$wt/$design"; then bad "design $design needs 'Status: draft' or 'Status: approved <date> by <who>'"
+    if [[ -z "$design" ]]; then abad "order has no 'Design: $DESIGN_DIR/<Mx>.md' line"
+    elif [[ ! -f "$wt/$design" ]]; then abad "design not found: $design"
+    elif ! grep -qE '^Status: *(draft *$|approved [0-9]{4}-[0-9]{2}-[0-9]{2})' "$wt/$design"; then abad "design $design needs 'Status: draft' or 'Status: approved <date> by <who>'"
     else ok "design $design ($(sed -nE 's/^Status: *([a-z]+).*/\1/p' "$wt/$design" | head -1))"
     fi
   fi
@@ -70,34 +81,34 @@ if [[ -n "$base" ]]; then
     adr_ref="$(sed -nE 's/^ADR: *`?([^` ]+).*/\1/p' "$order" | head -1)"
     if grep -qE "^$ADR_DIR/[^_][^/]*\.md$" <<<"$diff"; then ok "ADR in diff for schema/state-machine change"
     elif [[ -n "$adr_ref" && -f "$wt/$adr_ref" ]]; then ok "ADR referenced: $adr_ref"
-    else bad "diff touches schema/migration/state machine ($ADR_TRIGGER_RE); add $ADR_DIR/<NNNN>-<slug>.md or 'ADR: <existing file>' in the order"
+    else abad "diff touches schema/migration/state machine ($ADR_TRIGGER_RE); add $ADR_DIR/<NNNN>-<slug>.md or 'ADR: <existing file>' in the order"
     fi
   fi
   ui="$(ui_files "$wt" "$base")"
   if [[ -n "$ui" ]]; then
     echo "INFO UI task ($(wc -l <<<"$ui" | tr -d ' ') UI files): owner merges"
     rows="$(design_rows "$order")"; ev="$UI_EVIDENCE_DIR/$task"
-    if [[ -z "$rows" ]]; then bad "UI diff needs '## Design' rows: - <screen>: <design ref> :: <states> :: <widths>"
+    if [[ -z "$rows" ]]; then abad "UI diff needs '## Design' rows: - <screen>: <design ref> :: <states> :: <widths>"
     else
       missing=0
       while IFS=$'\t' read -r scr ref states widths; do
-        grep -qE "^\| *$scr *\|" "$wt/$DESIGN_DIR/ui-map.md" 2>/dev/null || bad "screen $scr not in $DESIGN_DIR/ui-map.md"
-        [[ "$ref" == *://* || "$ref" =~ ^[a-z]+: ]] || [[ -e "$wt/$ref" ]] || bad "design ref not found: $ref"
+        grep -qE "^\| *$scr *\|" "$wt/$UI_MAP_FILE" 2>/dev/null || abad "screen $scr not in $UI_MAP_FILE"
+        [[ "$ref" == *://* || "$ref" =~ ^[a-z]+: ]] || [[ -e "$wt/$ref" ]] || abad "design ref not found: $ref"
         for st in ${states//,/ }; do for w in ${widths//,/ }; do
-          compgen -G "$wt/$ev/$scr-$st-$w.*" | grep -qiE '\.(png|jpe?g|webp)$' || { missing=$((missing + 1)); [[ $missing -le 5 ]] && bad "evidence missing: $ev/$scr-$st-$w.png"; }
+          compgen -G "$wt/$ev/$scr-$st-$w.*" | grep -qiE '\.(png|jpe?g|webp)$' || { missing=$((missing + 1)); [[ $missing -le 5 ]] && abad "evidence missing: $ev/$scr-$st-$w.png"; }
         done; done
       done <<<"$rows"
-      [[ $missing -gt 5 ]] && bad "… $((missing - 5)) more evidence images missing"
+      [[ $missing -gt 5 ]] && abad "… $((missing - 5)) more evidence images missing"
       [[ $missing -eq 0 ]] && ok "evidence for every screen × state × width"
-      [[ -f "$wt/$ev/divergences.md" ]] && ok "divergences listed" || bad "missing $ev/divergences.md (write 'None.' if the build matches)"
+      [[ -f "$wt/$ev/divergences.md" ]] && ok "divergences listed" || abad "missing $ev/divergences.md (write 'None.' if the build matches)"
       code_last="$(last_touch "$wt" "$base" "$UI_PATHS_RE")"; ev_last="$(last_touch "$wt" "$base" "^$ev/")"
       if [[ "$ev_last" -ge "$code_last" ]]; then ok "evidence captured after the last UI change"
-      else bad "evidence is older than UI commit #$code_last; recapture from HEAD"
+      else abad "evidence is older than UI commit #$code_last; recapture from HEAD"
       fi
     fi
     if [[ -n "${UI_BANNED_RE:-}" ]]; then
       hits="$(git -C "$wt" diff -U0 "$base"...HEAD -- $ui | grep -E '^\+[^+]' | grep -iE "$UI_BANNED_RE" | head -3 || true)"
-      [[ -z "$hits" ]] && ok "no test/demo wording in UI" || bad "test/demo wording in UI: $(tr '\n' ' ' <<<"$hits" | cut -c1-200)"
+      [[ -z "$hits" ]] && ok "no test/demo wording in UI" || abad "test/demo wording in UI: $(tr '\n' ' ' <<<"$hits" | cut -c1-200)"
     fi
   fi
   if grep -qE '(^|/)migrations?/' <<<"$diff"; then
@@ -107,6 +118,7 @@ else
   bad "base does not resolve (PROOF_BASE, 'Base:' line or $DEFAULT_BASE)"
 fi
 
+if full; then
 ac_n="$(numbered_ac "$order" | wc -l | tr -d ' ')"
 [[ "$ac_n" -gt 0 ]] && ok "$ac_n AC lines" || bad "order has no '## AC' list"
 if [[ "$tier" != tier0 ]]; then
@@ -121,6 +133,7 @@ if [[ "$tier" != tier0 ]]; then
   section "$order" "AC tests" | grep -qE '^- AC[0-9]+:' && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
 else
   ok "tier0 (reversible paths only): AC tests not required"
+fi
 fi
 
 sha7="$(git -C "$wt" rev-parse --short=7 HEAD)"

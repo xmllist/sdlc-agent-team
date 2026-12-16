@@ -2,7 +2,7 @@
 # Risk-tiered release gate (stage 5, Deploy). No model. Reads only committed state at <to>.
 #   tasks:  task ids named in commit subjects/bodies of <from>..<to>
 #   every task: latest record per reviewer at <to> has no P0/P1 and no AC "missing"
-#   tier:   2 if any task is in risk-tasks.txt, has a claude record, or the range touches risk-paths.txt
+#   tier:   2 if any task is in risk-tasks.txt, has a second-reviewer record (<task>-<name>-rN), or the range touches risk-paths.txt
 #   tier 2: the release note at <to> has non-placeholder "## Rollback", "## Full regression",
 #           "## Telemetry watch" and a line "Approved by owner: <YYYY-MM-DD ...>"
 # Usage: .review/release.sh <from-ref> <to-ref> [docs/releases/<name>.md]
@@ -18,16 +18,16 @@ tasks="$(R log --format='%s%n%b' "$from..$to" | grep -oE "$tre" | sort -u || tru
 reasons=(); tier=0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 files="$(R diff --name-only "$from" "$to")"
-pat="$(grep -vE '^\s*(#|$)' "$KIT_DIR/risk-paths.txt" 2>/dev/null | paste -sd'|' -)"
+pat="$(grep -vE '^\s*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.txt}" 2>/dev/null | paste -sd'|' -)"
 [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files" && { tier=2; echo "INFO range touches a risk path"; }
 [[ -n "$files" && $tier -lt 2 ]] && grep -vqE "$TIER0_PATHS_RE" <<<"$files" && tier=1
 
 [[ -n "$tasks" ]] || reasons+=("no task id in commits of $from..$to")
 for t in $tasks; do
-  grep -qE "^${t}([[:space:]]|$)" "$KIT_DIR/risk-tasks.txt" 2>/dev/null && tier=2
-  recs="$(R ls-tree --name-only "$to" "$REVIEW_DIR/" | sed 's#.*/##' | grep -E "^${t}(-claude)?-r[0-9]+\.json$" || true)"
+  grep -qE "^${t}([[:space:]]|$)" "$DISPATCHER/${RISK_TASKS_FILE:-.review/risk-tasks.txt}" 2>/dev/null && tier=2
+  recs="$(R ls-tree --name-only "$to" "$REVIEW_DIR/" | sed 's#.*/##' | grep -E "^${t}(-[a-z]+)?-r[0-9]+\.json$" || true)"
   if [[ -z "$recs" ]]; then reasons+=("$t: no review record at ${to}"); continue; fi
-  for who in "" "-claude"; do
+  for who in "" $(sed -nE "s/^${t}(-[a-z]+)-r[0-9]+\.json$/\1/p" <<<"$recs" | sort -u); do
     last="$(grep -E "^${t}${who}-r[0-9]+\.json$" <<<"$recs" | sed -E 's/.*-r([0-9]+)\.json/\1 &/' | sort -n | tail -1 | cut -d' ' -f2 || true)"
     [[ -z "$last" ]] && continue
     [[ -n "$who" ]] && tier=2
