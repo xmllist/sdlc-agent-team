@@ -52,6 +52,10 @@ rc=0
 if [[ "$who" == codex ]]; then
   pin=(-m "$CODEX_MODEL" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
+  if [[ -n "$REVIEW_CODEX_HOME" ]]; then
+    [[ -f "$REVIEW_CODEX_HOME/config.toml" ]] || die "REVIEW_CODEX_HOME has no config.toml: $REVIEW_CODEX_HOME"
+    export CODEX_HOME="$REVIEW_CODEX_HOME"
+  fi
   printf '%s\n' "$diff" | codex exec -C "$wt" -s read-only --ephemeral "${pin[@]}" \
     --output-schema "$KIT_DIR/verdict.schema.json" -o "$raw" "$prompt" >"$raw.log" 2>&1 || rc=$?
   verdict_filter='.'

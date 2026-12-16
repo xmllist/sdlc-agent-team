@@ -14,7 +14,7 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 1. **Người dựng không tự chấm bài mình.** Review chạy ở phiên riêng, read-only, trả JSON theo schema để máy kiểm được.
 2. **Proof không có model.** Điều phối tự chạy lệnh shell trên một HEAD đã commit, cố định; log đưa reviewer. Không dùng log builder đưa, không để model tóm tắt proof.
 3. **Test viết từ AC trước code.** Mỗi AC có test đỏ rồi mới xanh.
-4. **Ghim model người chấm.** Model, effort, endpoint truyền trên dòng lệnh và ghi vào từng hồ sơ review.
+4. **Ghim model người chấm.** Model, effort, endpoint truyền trên dòng lệnh và ghi vào từng hồ sơ review. Codex reviewer chạy với một `CODEX_HOME` riêng (`REVIEW_CODEX_HOME`) chỉ có provider: MCP/plugin của máy từng làm reviewer gọi công cụ không hỗ trợ và trả verdict rỗng. Verdict không có `ac_coverage` thì không tính là một vòng.
 5. **Hai reviewer khác hãng cho việc rủi ro cao** (tiền, ký số, phân quyền, migration). Một model chạy hai lần không phải hai reviewer.
 6. **Không để model chép giá trị máy kiểm.** Hash, blob, SHA, ID cần khớp tuyệt đối thì ràng bằng hằng trong schema hoặc script tự điền; model chép tay sẽ sai một ký tự và tốn cả vòng.
 7. **Owner chỉ chặn ở chỗ thật sự cần người:** merge rủi ro cao, UI, việc không đảo được hoặc gửi ra ngoài, quyết định kinh doanh/pháp lý. Còn lại điều phối hoặc agent quyết định được ủy quyền (Fable) tự làm.
