@@ -52,7 +52,7 @@ if [[ -n "$base" ]]; then
     if [[ -z "$intent" ]]; then abad "order has no 'Intent: $INTENT_DIR/<Mx>.md' line"
     elif [[ ! -f "$wt/$intent" ]]; then abad "intent not found: $intent"
     elif ! metric="$(sed -nE '/^Success metric:/{s/^Success metric: *//;p;q;}' "$wt/$intent")" || [[ -z "$metric" ]] \
-         || has '^<|(^|[^A-Za-z])(TBD|TODO|TBA|FIXME|N/?A)([^A-Za-z]|$)|^\?+$' "$metric"; then
+         || grep -qiE '^<|(^|[^A-Za-z])(TBD|TODO|TBA|FIXME|N/?A)([^A-Za-z]|$)|^\?+$' <<<"$metric"; then
       abad "intent $intent needs a filled 'Success metric:' (no placeholder, TBD or TODO)"
     elif ! kill="$(sed -nE '/^Kill date:/{s/^Kill date: *([0-9-]*).*/\1/;p;q;}' "$wt/$intent")" || ! valid_date "$kill"; then
       abad "intent $intent needs 'Kill date: YYYY-MM-DD' with a real calendar date"
@@ -111,8 +111,9 @@ if [[ -n "$base" ]]; then
       [[ $missing -eq 0 ]] && ok "evidence for every screen × state × width"
       [[ -f "$wt/$ev/divergences.md" ]] && ok "divergences listed" || abad "missing $ev/divergences.md (write 'None.' if the build matches)"
       code_last="$(last_touch "$wt" "$base" "$UI_PATHS_RE")"; ev_last="$(last_touch "$wt" "$base" "^$ev/")"
-      if [[ "$ev_last" -ge "$code_last" ]]; then ok "evidence captured after the last UI change"
-      else abad "evidence is older than UI commit #$code_last; recapture from HEAD"
+      # Strictly later: screenshots committed with the code they show cannot prove they were taken from it.
+      if [[ "$ev_last" -gt "$code_last" ]]; then ok "evidence captured after the last UI change"
+      else abad "evidence is not newer than UI commit #$code_last; recapture from HEAD in a later commit"
       fi
     fi
     if [[ -n "${UI_BANNED_RE:-}" ]]; then

@@ -28,7 +28,7 @@ if [[ -n "$rel" ]]; then
   fi
 fi
 if [[ "$tool" == Bash && -n "$cmd" ]]; then
-  grep -qiE -- "$DENY_CMD_RE" <<<"$cmd" && block "command matches DENY_CMD_RE (one-way door); ask the owner."
+  { grep -qiE -- "$DENY_CMD_RE" <<<"$cmd" || grep -qiE -- "$DENY_CMD_RE" <<<"$(tr -d "\"'\\\\" <<<"$cmd")"; } && block "command matches DENY_CMD_RE (one-way door); ask the owner."
   # Secrets: every word of the command is checked as a path, twice: split on quotes, shell operators
   # and ':' (HEAD:.env), and again with quotes and backslashes deleted (.e""nv). A word with glob
   # characters is expanded in the project and each match is checked (cat .en?).
