@@ -11,9 +11,7 @@ one human owner, built for high-risk domains (money, security, data).
   checker verifies every AC has a passing test and nothing was skipped or deleted.
 - **Owner** approves only high-risk merges, UI, irreversible actions and business decisions.
 
-Distilled from a real project (Nov–Dec 2026: 150+ PRs, 300+ review rounds) — see
-`references/case-study-thuhochiho.md` (Vietnamese).
-
+Distilled from a real project (Nov–Dec 2026: 150+ PRs, 300+ review rounds)
 ## Layout
 
 | Path | What |
