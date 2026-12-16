@@ -34,6 +34,8 @@ raw="$TMP_DIR/${who}-${task}-r${n}.raw"
 prompt="$(TASK="$task" AC="$ac" awk '{gsub(/\{\{TASK\}\}/,ENVIRON["TASK"]); gsub(/\{\{AC\}\}/,ENVIRON["AC"]); print}' "$KIT_DIR/review-prompt.md")"
 [[ -n "$invariants" ]] && prompt+=$'\n\nInvariants the change must hold (from the order):\n'"$invariants"
 [[ -n "$rulings" ]] && prompt+=$'\n\nBinding rulings recorded in the order (do not re-litigate; flag only violations):\n'"$rulings"
+# Repo checklist from the dispatcher (base) copy, so a change cannot rewrite its own checklist.
+[[ -f "$DISPATCHER/REVIEW.md" ]] && prompt+=$'\n\nRepository review checklist (REVIEW.md at the base):\n'"$(cat "$DISPATCHER/REVIEW.md")"
 prompt+=$'\n\nBase: '"$base"$'. HEAD: '"$head"'.'
 if [[ -n "$proof_log" ]]; then
   [[ -f "$proof_log" ]] || die "proof log not found: $proof_log"

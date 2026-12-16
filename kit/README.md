@@ -14,7 +14,9 @@ pinned independent reviewers, gate and a one-command pipeline. Bash + git + jq +
   gate.sh             P0/P1, AC coverage, owner waivers, required reviewers, round cap
   pipeline.sh         archive → preflight → proof → reviewers → gate → commit records
   oracle.sh           lock / unlock the red AC tests (untouchable test oracle)
-  scorecard.sh        rounds, first-pass rate, over-cap tasks, reverts, top finding categories
+  scorecard.sh        rounds, first-pass rate, reverts, evidence→decision time, kill dates, top categories
+  release.sh          risk-tiered release gate over a commit range (tier 2 needs a release note)
+  telemetry.sh        σ levels per metric from a CSV (skeleton; synthetic data only so far)
   review-prompt.md    reviewer prompt ({{TASK}}, {{AC}}); edit the project sentence and severities
   verdict.schema.json
   risk-tasks.txt      always high-risk tasks
@@ -22,7 +24,12 @@ pinned independent reviewers, gate and a one-command pipeline. Bash + git + jq +
 .claude/
   hooks/guard.sh      PreToolUse: locked oracle, secrets, one-way-door commands (exit 2 blocks)
   settings.hooks.example.json   merge into .claude/settings.json of builder worktrees
+REVIEW.md             repo review checklist; reviewers get the base copy (risk path)
 docs/
+  intent/_TEMPLATE.md stage 1: problem, success metric, kill date, constraints
+  orders/_PLAN_TEMPLATE.md  stage 3: builder plan, committed before code
+  releases/_TEMPLATE.md     stage 5: rollback, full regression, telemetry watch, owner approval
+  runbooks/telemetry.md     stage 6: 1σ log / 2σ diagnose / 3σ fix PR or rollback
   OPERATIONS.md       owner-editable rules
   IMPOSSIBLE.md       agent failure modes, re-tested per new model
   TECH-DEBT.md
@@ -71,6 +78,17 @@ Outputs: `.review/tmp/proof-<task>-<sha7>.{log,scope.json,check.json}`, summary
 `PIPELINE_COMMIT=0` disables).
 
 Exit codes everywhere: 0 pass, 1 blocked, 2 could not run.
+
+## Artifact loop
+
+| Stage | Artifact | Check |
+|---|---|---|
+| Plan | `docs/intent/<Mx>.md` | preflight: order `Intent:` line, filled success metric and kill date |
+| Design | `docs/orders/<task>.md` (spec) | preflight: title, AC, AC tests resolve |
+| Build | `docs/orders/<task>.plan.md` + guard hook | preflight: plan commit precedes first code commit |
+| Test | proof + locked oracle | run-proof, proof-check |
+| Deploy | `REVIEW.md` + `docs/releases/<name>.md` | review.sh, gate.sh, release.sh |
+| Maintain | `docs/runbooks/telemetry.md` | telemetry.sh (skeleton), scorecard signals |
 
 ## Owner files (dispatcher checkout only; commit them on the base first)
 

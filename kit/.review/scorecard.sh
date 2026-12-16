@@ -52,3 +52,32 @@ jq -r --arg m "$merges" --arg r "$reverts" --arg d "$days" '
   "## Per task", "", "| Task | Rounds | First pass | P0+P1 | P2 |", "|---|---|---|---|---|",
   (.rows | sort_by(-.rounds)[] | "| \(.task) | \(.rounds) | \(if .first_pass then "yes" else "no" end) | \(.p01) | \(.p2) |")
 ' "$TMP_DIR/scorecard.json"
+
+# Time from evidence to decision: last review record commit on the merged branch → first-parent merge.
+hours=()
+while read -r m mt; do
+  recs="$(git -C "$DISPATCHER" diff --name-only "$m^1" "$m" -- "$REVIEW_DIR" | grep -E -- '-r[0-9]+\.json$' || true)"
+  [[ -z "$recs" ]] && continue
+  et="$(git -C "$DISPATCHER" log -1 --format=%ct "$m^2" -- $recs 2>/dev/null || true)"
+  [[ -n "$et" ]] && hours+=("$(( (mt - et) / 3600 ))")
+done < <(git -C "$DISPATCHER" log --since="$since" --first-parent --merges --format='%H %ct')
+echo
+echo "## Signals"
+echo
+if [[ ${#hours[@]} -gt 0 ]]; then
+  med="$(printf '%s\n' "${hours[@]}" | sort -n | awk '{a[NR]=$1} END {print (NR%2) ? a[(NR+1)/2] : int((a[NR/2]+a[NR/2+1])/2)}')"
+  echo "- Evidence → decision (record commit → merge), last $days days: median ${med} h over ${#hours[@]} merges"
+else
+  echo "- Evidence → decision: no merges with review records in the last $days days"
+fi
+
+# Kill dates: intents past their kill date must record an Outcome.
+today="$(date +%F)"; due=0; decided=0; open_list=()
+for f in "$DISPATCHER/${INTENT_DIR:-docs/intent}"/*.md; do
+  [[ -f "$f" && "$(basename "$f")" != _TEMPLATE.md ]] || continue
+  kd="$(sed -nE 's/^Kill date: *([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/p' "$f" | head -1)"
+  [[ -n "$kd" && ! "$kd" > "$today" ]] || continue
+  due=$((due + 1))
+  if grep -qE '^Outcome: *(met|killed|extended)' "$f"; then decided=$((decided + 1)); else open_list+=("$(basename "$f" .md) ($kd)"); fi
+done
+echo "- Intents past kill date with an outcome: $decided/$due${open_list:+; undecided: ${open_list[*]}}"

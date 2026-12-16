@@ -2,3 +2,4 @@
 (^|/)migrations?/
 (^|/)(ledger|payments?|billing|auth|crypto|keys?)/
 (^|/)\.review/
+^REVIEW\.md$

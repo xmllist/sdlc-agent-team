@@ -16,12 +16,17 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 
 ## 2. Task lifecycle
 
+0. Per milestone, with the owner: `docs/intent/<Mx>.md` from `_TEMPLATE.md` (problem, success
+   metric, kill date, real vs assumed constraints, verification first). Stage 1, Plan.
 1. Pick from `docs/PLAN.md` in order; 2–3 tasks in parallel. Normal tasks go in slices of 3–5.
-2. Write the order from `docs/orders/_TEMPLATE.md`; AC verbatim from PLAN.
+2. Write the order from `docs/orders/_TEMPLATE.md` (stage 2, Design: the order is the spec); AC
+   verbatim from PLAN; `Intent:` line points at the milestone intent.
 3. Open questions → Fable → `## Rulings`.
 4. Brief the builder. Every brief and message starts with
    `Task: <id> | Worktree: <absolute path> | Dispatch: <id>`; the worker refuses a mismatched task.
-5. Builder commits red tests from AC; coordinator runs `.review/oracle.sh lock <task> <worktree>`;
+5. Builder first commits `docs/orders/<task>.plan.md` (stage 3, Build; `_PLAN_TEMPLATE.md`); the
+   coordinator reads it and stops a wrong approach before code. Preflight fails if code precedes it.
+   Builder commits red tests from AC; coordinator runs `.review/oracle.sh lock <task> <worktree>`;
    builder implements with the guard hook active (cannot edit locked tests, secrets or run one-way
    commands). A wrong test is reported, never edited; only the owner unlocks.
 6. Coordinator checks Known traps, then `.review/pipeline.sh <task> <worktree>` in the background.
@@ -31,11 +36,13 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 
 ## 3. Risk tiers
 
-| Tier | When | Proof | Reviewers | Merge |
-|---|---|---|---|---|
-| 0 reversible | every path matches `TIER0_PATHS_RE` | none | 1 model | coordinator on green CI |
-| 1 normal | everything else | related | Codex | coordinator |
-| 2 one-way door | `risk-tasks.txt` or a `risk-paths.txt` path (auth, money, schema, secrets, deploy) | related + locked oracle | Codex + Claude | owner |
+| Tier | When | Proof | Reviewers | Merge | Release |
+|---|---|---|---|---|---|
+| 0 reversible | every path matches `TIER0_PATHS_RE` | none | 1 model | coordinator on green CI | records only |
+| 1 normal | everything else | related | Codex | coordinator | records only |
+| 2 one-way door | `risk-tasks.txt` or a `risk-paths.txt` path (auth, money, schema, secrets, deploy, `REVIEW.md`, `.review/`) | related + locked oracle | Codex + Claude | owner | release note: rollback, full regression, telemetry watch, owner approval |
+
+Tier 0 skips intent and plan checks. Tiers 1–2 need both (`INTENT_REQUIRED`, `PLAN_REQUIRED`).
 
 Atomic PRs: diff ≤ `MAX_DIFF_LINES` (400, tests excluded) or an owner `Large diff:` line in the order.
 
@@ -73,6 +80,19 @@ Atomic PRs: diff ≤ `MAX_DIFF_LINES` (400, tests excluded) or an owner `Large d
   profile shows the remainder outside `## Files`. Options: scope-extension order, new budget, defer.
 - No large-volume runs before the single unit passes 3 times in a row.
 
+## 5b. Release (stage 5, Deploy)
+
+Reviewers read the repo `REVIEW.md` (base copy) besides the prompt. Before a deploy:
+`.review/release.sh <from> <to> [docs/releases/<name>.md]`. It finds task ids in the commit range,
+checks the latest record per reviewer (no P0/P1, no AC missing) and sets the release tier. Tier 2
+needs a committed release note from `docs/releases/_TEMPLATE.md` with an owner approval line.
+
+## 5c. Maintain (stage 6)
+
+`docs/runbooks/telemetry.md`: 1σ log, 2σ diagnose (read-only agent writes an incident note), 3σ fix
+PR or the rollback pre-approved in the release note. `.review/telemetry.sh` classifies; it is a
+skeleton until a real metrics export feeds it.
+
 ## 6. CI
 
 <hosted or self-hosted; OS; worker count. Local results are not hosted checks. Wave PRs may fail a
@@ -100,6 +120,8 @@ Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
 | Diff size cap | 400 lines | `.review/config.env` `MAX_DIFF_LINES` | Atomic PRs |
 | Tier 0 paths | docs, *.md | `.review/config.env` `TIER0_PATHS_RE` | No proof, one model review |
 | Secret / one-way-door patterns | see config | `.review/config.env` | guard.sh hook |
+| Intent / plan required | 1 / 1 | `.review/config.env` `INTENT_REQUIRED`, `PLAN_REQUIRED` | Preflight artifact checks |
+| Telemetry window | 30 samples | `telemetry.sh` argument | Baseline for σ levels |
 
 ## 10. Common incidents
 
@@ -113,7 +135,9 @@ Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
 
 ## 10b. Scorecard and failure modes
 
-Run `.review/scorecard.sh` at each milestone end; record the numbers in STATUS. New agent failure
+Run `.review/scorecard.sh` at each milestone end; record the numbers in STATUS. Three signals to
+watch: revert rate (slop meter), time from evidence to decision (record commit → merge), and intents
+past their kill date with an outcome recorded (met, killed or extended). New agent failure
 modes go to `docs/IMPOSSIBLE.md`; re-test them when the builder or reviewer model changes.
 
 ## 11. Rule change log

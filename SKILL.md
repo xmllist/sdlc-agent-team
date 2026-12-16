@@ -25,7 +25,8 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 12. **Reviewer chặn phải để lại lý do đọc được.** Verdict fail luôn kèm chi tiết có giới hạn (sidecar) để điều phối chẩn đoán, không đoán từ mã lỗi.
 13. **Test oracle bất khả xâm phạm.** Test đỏ từ AC commit trước, khóa bằng `oracle.sh lock`; hook `PreToolUse` trả exit 2 khi builder sửa file đó, proof-check chặn `oracle-changed`. Test sai thì builder dừng và báo; chỉ owner mở khóa.
 14. **Kiểm tra tất định hơn văn xuôi.** Lỗi review lặp ≥ 3 lần (xem scorecard) thành lint rule/check có thông báo nguyên nhân, không thành thêm một dòng cảnh báo trong `CLAUDE.md`. `CLAUDE.md`/`AGENTS.md` giữ dưới 1 trang.
-15. **Số liệu, không cảm tính.** `scorecard.sh`: số vòng, tỉ lệ pass vòng 1, task vượt trần, revert, nhóm lỗi hay gặp.
+15. **Số liệu, không cảm tính.** `scorecard.sh`: số vòng, tỉ lệ pass vòng 1, task vượt trần, revert, thời gian từ bằng chứng đến quyết định, intent quá kill date, nhóm lỗi hay gặp.
+16. **Mỗi giai đoạn để lại artifact commit vào Git**, không nằm trong chat: intent → order (spec) → plan → hồ sơ review → release note → incident note. Script kiểm artifact có mặt và đúng thứ tự.
 
 ## Vai trò
 
@@ -41,9 +42,9 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 ## Vòng một task
 
 ```
-chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
+intent milestone (owner: metric thành công, kill date) → chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
 → order (AC nguyên văn, Invariants, Files, AC tests, Known traps, regressions) → câu hỏi mở → Fable
-→ builder: test đỏ → commit → điều phối khóa oracle → code → xanh (worktree riêng, hook guard)
+→ builder: plan.md commit trước → test đỏ → commit → điều phối khóa oracle → code → xanh (worktree riêng, hook guard)
 → điều phối tự soát Known traps → preflight
 → pipeline <task>: preflight (kích thước, tầng) → proof related (HEAD cố định) → proof-check (oracle) → reviewer(s) song song → gate → hồ sơ
 → P0/P1 sửa, P2 sửa hoặc trả lời → pipeline lại
@@ -84,6 +85,24 @@ chọn task (PLAN) → task thường gom lát 3–5 | task rủi ro đi riêng
    - không chạy volume lớn trước khi single-unit đạt ổn định 3 lần liên tiếp.
 10. **PR** có bằng chứng trước/sau (ảnh màn hình với UI; test đỏ→xanh và bảng trạng thái với backend), số vòng review, TD đã ghi, việc chưa chạy.
 11. **Merge**: retry một lần nếu bị từ chối thoáng qua. Dùng `--match-head-commit <sha đã proof>`. Chỉ dọn nhánh sau khi đã thấy `state == MERGED`, không nối bằng `&&` sau lệnh merge. Builder không bao giờ merge.
+
+## Vòng artifact 6 giai đoạn
+
+Theo "6-Stage Git-Committed Artifact Loop" (xem `references/external-ai-native-sdlc.md`). Mỗi giai đoạn commit một file máy đọc được, để ngữ cảnh không mất trong chat.
+
+| Giai đoạn | Artifact | Ai viết | Script kiểm |
+|---|---|---|---|
+| Plan | `docs/intent/<Mx>.md`: vấn đề, metric thành công, kill date, ràng buộc thật/giả định, kiểm chứng trước | Điều phối + owner | preflight: order có `Intent:`, metric và kill date đã điền |
+| Design | order `docs/orders/<task>.md` = spec (AC, Invariants, Files, AC tests) | Điều phối | preflight |
+| Build | `docs/orders/<task>.plan.md` + worktree + hook guard | Builder, commit trước code | preflight: commit plan đứng trước commit code đầu tiên |
+| Test | proof related + oracle khóa | Script | run-proof, proof-check |
+| Deploy | `REVIEW.md` ở gốc repo (reviewer nhận bản của base) + `docs/releases/<name>.md` | Điều phối; owner duyệt tầng 2 | review.sh, gate.sh, `release.sh <from> <to> [note]` |
+| Maintain | `docs/runbooks/telemetry.md`: 1σ ghi log, 2σ agent read-only chẩn đoán, 3σ PR sửa hoặc rollback đã duyệt sẵn trong release note | Lịch chạy + điều phối | `telemetry.sh` (khung, mới thử trên dữ liệu giả) |
+
+- Điều phối đọc `plan.md` trước khi builder viết code. Hướng sai thì dừng ở đây, tốn vài phút thay cho vài vòng review.
+- Tầng 0 bỏ qua kiểm intent/plan. Tắt bằng `INTENT_REQUIRED=0` / `PLAN_REQUIRED=0` khi dự án chưa cần.
+- `REVIEW.md` và `.review/` là đường dẫn rủi ro: sửa checklist hay script chấm luôn lên tầng 2.
+- Quá kill date mà metric chưa đạt: ghi `Outcome: killed|extended` vào intent; không để trôi. Scorecard đếm intent quá hạn chưa có outcome.
 
 ## Chế độ wave
 
@@ -165,4 +184,4 @@ Mỗi lượt điều phối đọc lại toàn bộ ngữ cảnh, nên việc c
 ~/.claude/skills/sdlc-agent-team/kit/bootstrap.sh /path/to/repo
 ```
 
-Rồi sửa `.review/config.env` (lệnh test/lint/typecheck, regex task ID, model reviewer), `.review/review-prompt.md` (bối cảnh và thang mức độ của dự án), `risk-*.txt`, `docs/OPERATIONS.md`. Chi tiết: `kit/README.md`.
+Rồi sửa `.review/config.env` (lệnh test/lint/typecheck, regex task ID, model reviewer), `.review/review-prompt.md` (bối cảnh và thang mức độ của dự án), `REVIEW.md`, `risk-*.txt`, `docs/OPERATIONS.md`, và viết `docs/intent/M1.md` cùng owner. Chi tiết: `kit/README.md`.

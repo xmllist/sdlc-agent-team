@@ -2,6 +2,21 @@
 
 Bản file thật nằm trong `kit/` (order: `kit/docs/orders/_TEMPLATE.md`, OPERATIONS, TECH-DEBT, script `.review/`). Phần dưới là bản rút gọn để viết nhanh.
 
+## Artifact theo giai đoạn
+
+File thật: `kit/docs/intent/_TEMPLATE.md` (Plan), `kit/docs/orders/_TEMPLATE.md` (Design, spec), `kit/docs/orders/_PLAN_TEMPLATE.md` (Build, builder commit trước code), `kit/REVIEW.md` và `kit/docs/releases/_TEMPLATE.md` (Deploy), `kit/docs/runbooks/telemetry.md` (Maintain).
+
+Intent rút gọn:
+
+```markdown
+# Intent <Mx> — <kết quả một dòng>
+Owner: <người chịu trách nhiệm>
+Success metric: <một con số và ngưỡng>
+Kill date: <YYYY-MM-DD>
+Outcome: <để trống tới khi quyết: met | killed | extended to <ngày> by owner>
+## Problem / ## Users and moments / ## Constraints (thật vs giả định) / ## Non-goals / ## Verification first / ## Open questions
+```
+
 ## order
 
 ```markdown
@@ -9,6 +24,7 @@ Bản file thật nằm trong `kit/` (order: `kit/docs/orders/_TEMPLATE.md`, OPE
 
 Kind: normal | risk
 Base: main
+Intent: docs/intent/<Mx>.md
 Network: no
 Slice: <Mx-Sn> | none
 
@@ -169,7 +185,8 @@ Cấu trúc `docs/OPERATIONS.md`: 1 Vai trò · 2 Vòng đời task · 3 Phân l
 ```
 Task: <id> | Worktree: <đường dẫn tuyệt đối> | Dispatch: <id>
 Nhánh <branch>, base <sha>. Task ID không khớp worktree của bạn thì từ chối và báo lại.
-Đọc order <đường dẫn tuyệt đối> trước. Viết test đỏ từ AC, rồi implement.
+Đọc order <đường dẫn tuyệt đối> trước. Commit docs/orders/<id>.plan.md (theo _PLAN_TEMPLATE.md) trước mọi code,
+báo điều phối, rồi viết test đỏ từ AC, rồi implement.
 Chỉ sửa file trong ## Files; cần file khác thì dừng lại và báo.
 Chỉ chạy test liên quan với VITEST_MAX_WORKERS=1; không chạy pnpm verify hay full.
 Không push, không merge. Commit nhỏ theo dạng conventional: feat(<id>): ...

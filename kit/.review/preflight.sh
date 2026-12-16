@@ -34,6 +34,30 @@ if [[ -n "$base" ]]; then
   fi
   tier="$(risk_kind "$task" "$wt" "$base")"; echo "INFO tier: $tier"
   [[ -f "$TMP_DIR/oracle-${task}.txt" ]] && ok "test oracle locked" || echo "NOTE test oracle not locked (.review/oracle.sh lock $task <worktree>)"
+  if [[ "$tier" != tier0 && "$INTENT_REQUIRED" == 1 ]]; then
+    intent="$(sed -nE 's/^Intent: *`?([^` ]+).*/\1/p' "$order" | head -1)"
+    if [[ -z "$intent" ]]; then bad "order has no 'Intent: $INTENT_DIR/<Mx>.md' line"
+    elif [[ ! -f "$wt/$intent" ]]; then bad "intent not found: $intent"
+    elif ! grep -qE '^Success metric: *[^< ]' "$wt/$intent" || ! grep -qE '^Kill date: *[0-9]{4}-[0-9]{2}-[0-9]{2}' "$wt/$intent"; then
+      bad "intent $intent needs a filled 'Success metric:' and 'Kill date: YYYY-MM-DD'"
+    else ok "intent $intent"
+    fi
+  fi
+  if [[ "$tier" != tier0 && "$PLAN_REQUIRED" == 1 ]]; then
+    plan="$ORDERS_DIR/$task.plan.md"; plan_at=""; code_at=""; i=0
+    git -C "$wt" cat-file -e "$base:$plan" 2>/dev/null && plan_at=0
+    while read -r c; do
+      [[ -z "$c" ]] && continue; i=$((i + 1))
+      names="$(git -C "$wt" diff-tree --no-commit-id --name-only -r "$c")"
+      [[ -z "$plan_at" ]] && grep -qxF "$plan" <<<"$names" && plan_at=$i
+      if [[ -z "$code_at" ]] && grep -vE "$TEST_FILE_RE" <<<"$names" | grep -vqE "$TIER0_PATHS_RE"; then code_at=$i; fi
+    done < <(git -C "$wt" rev-list --reverse --no-merges "$base"..HEAD)
+    if [[ ! -f "$wt/$plan" ]]; then bad "plan $plan missing (builder commits it before code)"
+    elif [[ -z "$plan_at" ]]; then bad "plan $plan exists but no commit in range adds it"
+    elif [[ -n "$code_at" && "$plan_at" -ge "$code_at" ]]; then bad "plan committed in commit #$plan_at, code already in commit #$code_at; plan must come first"
+    else ok "plan $plan committed before code"
+    fi
+  fi
   if grep -qE '(^|/)migrations?/' <<<"$diff"; then
     section "$order" "Migration regressions" | grep -qE '^- ' && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
   fi

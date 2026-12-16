@@ -1,7 +1,11 @@
 # Order Mx-Ty — <one-line title>
 
+<Stage 2 (Design) artifact: this order is the task spec. The builder answers it with
+docs/orders/Mx-Ty.plan.md (stage 3) before writing code; see _PLAN_TEMPLATE.md.>
+
 Kind: normal | risk
 Base: main
+Intent: docs/intent/<Mx>.md
 Network: no
 Slice: <Mx-Sn> | none
 
