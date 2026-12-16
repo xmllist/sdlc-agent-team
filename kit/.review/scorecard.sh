@@ -12,9 +12,11 @@ shopt -s nullglob
 records=("$dir"/*-r[0-9]*.json)
 [[ ${#records[@]} -gt 0 ]] || die "no review records in $dir"
 
-jq -n --argjson cap "$ROUND_CAP" '
-  [inputs | . + {round: (.round // (input_filename | capture("-r(?<n>[0-9]+)\\.json$").n | tonumber))}]
-  | map(select(.task and .round and .findings))
+jq -n --argjson cap "$ROUND_CAP" --arg tre "$TASK_RE" '
+  [inputs | . + {
+      task: (.task // (input_filename | sub(".*/"; "") | sub("-([a-z]+-)?r[0-9]+\\.json$"; ""))),
+      round: (.round // (input_filename | capture("-r(?<n>[0-9]+)\\.json$").n | tonumber))}]
+  | map(select((.task | test($tre)) and .round and (.findings | type == "array")))
   | group_by(.task)
   | map({
       task: .[0].task,
@@ -60,14 +62,15 @@ while read -r m mt; do
   recs="$(git -C "$DISPATCHER" diff --name-only "$m^1" "$m" -- "$REVIEW_DIR" | grep -E -- '-r[0-9]+\.json$' || true)"
   [[ -z "$recs" ]] && continue
   et="$(git -C "$DISPATCHER" log -1 --format=%ct "$m^2" -- $recs 2>/dev/null || true)"
-  [[ -n "$et" ]] && hours+=("$(( (mt - et) / 3600 ))")
+  [[ -n "$et" ]] && hours+=("$(( (mt - et) / 60 ))")   # minutes
 done < <(git -C "$DISPATCHER" log --since="$since" --first-parent --merges --format='%H %ct')
 echo
 echo "## Signals"
 echo
 if [[ ${#hours[@]} -gt 0 ]]; then
-  med="$(printf '%s\n' "${hours[@]}" | sort -n | awk '{a[NR]=$1} END {print (NR%2) ? a[(NR+1)/2] : int((a[NR/2]+a[NR/2+1])/2)}')"
-  echo "- Evidence → decision (record commit → merge), last $days days: median ${med} h over ${#hours[@]} merges"
+  med="$(printf '%s\n' "${hours[@]}" | sort -n | awk '{a[NR]=$1} END {m = (NR%2) ? a[(NR+1)/2] : (a[NR/2]+a[NR/2+1])/2; printf "%.1f", m/60}')"
+  p90="$(printf '%s\n' "${hours[@]}" | sort -n | awk '{a[NR]=$1} END {i = int(NR*0.9); if (i < 1) i = 1; printf "%.1f", a[i]/60}')"
+  echo "- Evidence → decision (record commit → merge), last $days days: median ${med} h, p90 ${p90} h over ${#hours[@]} merges"
 else
   echo "- Evidence → decision: no merges with review records in the last $days days"
 fi

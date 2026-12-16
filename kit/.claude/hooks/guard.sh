@@ -8,7 +8,8 @@
 set -uo pipefail
 root="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 # shellcheck source=/dev/null
-source "$root/.review/config.env" 2>/dev/null || exit 0
+cfg="$root/.review/config.env"; [[ -f "$cfg" ]] || cfg="$root/.review/kit/config.env"   # kit beside a project's own .review
+source "$cfg" 2>/dev/null || exit 0
 input="$(cat)"
 tool="$(jq -r '.tool_name // ""' <<<"$input")"
 path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // .tool_input.path // ""' <<<"$input")"

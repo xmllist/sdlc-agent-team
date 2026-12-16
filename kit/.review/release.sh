@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Risk-tiered release gate (stage 5, Deploy). No model. Reads only committed state at <to>.
-#   tasks:  task ids named in commit subjects/bodies of <from>..<to>
+#   tasks:  tasks whose review records (<task>[-reviewer]-rN.json) changed in <from>..<to>
 #   every task: latest record per reviewer at <to> has no P0/P1 and no AC "missing"
 #   tier:   2 if any task is in risk-tasks.txt, has a second-reviewer record (<task>-<name>-rN), or the range touches risk-paths.txt
 #   tier 2: the release note at <to> has non-placeholder "## Rollback", "## Full regression",
@@ -14,7 +14,8 @@ R() { git -C "$DISPATCHER" "$@"; }
 R rev-parse -q --verify "$from^{commit}" >/dev/null || die "not a commit: $from"
 R rev-parse -q --verify "$to^{commit}" >/dev/null || die "not a commit: $to"
 tre="${TASK_RE#^}"; tre="${tre%\$}"
-tasks="$(R log --format='%s%n%b' "$from..$to" | grep -oE "$tre" | sort -u || true)"
+# Tasks = those whose review records were added or changed in the range (commit messages name too many ids).
+tasks="$(R diff --name-only "$from" "$to" -- "$REVIEW_DIR" | sed 's#.*/##' | sed -nE 's/-([a-z]+-)?r[0-9]+\.json$//p' | grep -E "^${tre}$" | sort -u || true)"
 reasons=(); tier=0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 files="$(R diff --name-only "$from" "$to")"
@@ -22,7 +23,8 @@ pat="$(grep -vE '^\s*(#|$)' "$DISPATCHER/${RISK_PATHS_FILE:-.review/risk-paths.t
 [[ -n "$pat" ]] && grep -qE "$pat" <<<"$files" && { tier=2; echo "INFO range touches a risk path"; }
 [[ -n "$files" && $tier -lt 2 ]] && grep -vqE "$TIER0_PATHS_RE" <<<"$files" && tier=1
 
-[[ -n "$tasks" ]] || reasons+=("no task id in commits of $from..$to")
+code="$(grep -vE "$TIER0_PATHS_RE" <<<"$files" || true)"
+[[ -z "$tasks" && -n "$code" ]] && reasons+=("code changes in $from..$to but no review record changed")
 for t in $tasks; do
   grep -qE "^${t}([[:space:]]|$)" "$DISPATCHER/${RISK_TASKS_FILE:-.review/risk-tasks.txt}" 2>/dev/null && tier=2
   recs="$(R ls-tree --name-only "$to" "$REVIEW_DIR/" | sed 's#.*/##' | grep -E "^${t}(-[a-z]+)?-r[0-9]+\.json$" || true)"

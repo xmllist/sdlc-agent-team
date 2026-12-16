@@ -27,7 +27,7 @@ if [[ -n "$base" ]]; then
     || bad "dispatcher HEAD $(git -C "$DISPATCHER" rev-parse --short HEAD) != base ${base:0:7}; detach the dispatcher at the base so checker and gate are the base's copies"; }
   diff="$(git -C "$wt" diff --name-only "$base"...HEAD)"
   [[ -n "$diff" ]] && ok "diff has $(wc -l <<<"$diff" | tr -d ' ') files" || bad "empty diff against base"
-  if command -v npx >/dev/null && [[ -f "$wt/commitlint.config.js" || -f "$wt/commitlint.config.mjs" || -f "$wt/.commitlintrc.json" ]]; then
+  if full && command -v npx >/dev/null && [[ -f "$wt/commitlint.config.js" || -f "$wt/commitlint.config.mjs" || -f "$wt/.commitlintrc.json" ]]; then
     (cd "$wt" && npx --no-install commitlint --from "$base" --to HEAD >/dev/null 2>&1) && ok "commit subjects pass commitlint" || bad "commitlint rejects a commit subject (scope with stage suffix?)"
   fi
   lines="$(diff_lines "$wt" "$base")"
