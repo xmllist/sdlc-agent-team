@@ -58,3 +58,32 @@ diff_lines() {
   git -C "$1" diff --numstat "$2"...HEAD \
     | T="$TEST_FILE_RE" X="$DIFF_SIZE_EXCLUDE_RE" awk '$3 !~ ENVIRON["T"] && $3 !~ ENVIRON["X"] && $1 != "-" { n += $1 + $2 } END { print n + 0 }'
 }
+
+# ui_files <worktree> <base>: changed non-test files matching UI_PATHS_RE (empty when UI checks are off).
+ui_files() {
+  [[ -n "${UI_PATHS_RE:-}" ]] || return 0
+  git -C "$1" diff --name-only --diff-filter=ACMR "$2"...HEAD | grep -E "$UI_PATHS_RE" | grep -vE "$TEST_FILE_RE" || true
+}
+
+# design_rows <order>: "screen<TAB>ref<TAB>states<TAB>widths" per "## Design" row.
+design_rows() {
+  section "$1" Design | awk '
+    function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
+    /^- *[A-Za-z0-9_.-]+:/ {
+      line = $0; sub(/^- */, "", line); scr = line; sub(/:.*/, "", scr); sub(/^[^:]*:/, "", line)
+      n = split(line, f, "::"); if (n != 3) next
+      ref = trim(f[1]); if (ref ~ /[[:space:]<>]/ || ref == "") next
+      print scr "\t" ref "\t" trim(f[2]) "\t" trim(f[3])
+    }'
+}
+
+# last_touch <worktree> <base> <regex>: 1-based position (oldest first) of the last commit in base..HEAD
+# that changes a path matching regex; 0 when none.
+last_touch() {
+  local i=0 at=0 c
+  while read -r c; do
+    [[ -z "$c" ]] && continue; i=$((i + 1))
+    git -C "$1" diff-tree --no-commit-id --name-only -r "$c" | grep -qE "$3" && at=$i
+  done < <(git -C "$1" rev-list --reverse --no-merges "$2"..HEAD)
+  echo "$at"
+}

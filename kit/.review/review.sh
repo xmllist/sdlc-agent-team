@@ -26,6 +26,7 @@ diff="$(git -C "$wt" diff "$base"...HEAD -- . "${DIFF_EXCLUDES[@]}")"
 ac="$(numbered_ac "$order")"; [[ -n "$ac" ]] || die "no AC in $order"
 invariants="$(section "$order" Invariants)"
 rulings="$(section "$order" Rulings)"
+design_sec="$(design_rows "$order" | tr '\t' ' ')"
 
 n=1; while [[ -e "$out_dir/${task}${suffix}-r${n}.json" ]]; do n=$((n + 1)); done
 json="$out_dir/${task}${suffix}-r${n}.json"; md="${json%.json}.md"
@@ -34,6 +35,10 @@ raw="$TMP_DIR/${who}-${task}-r${n}.raw"
 prompt="$(TASK="$task" AC="$ac" awk '{gsub(/\{\{TASK\}\}/,ENVIRON["TASK"]); gsub(/\{\{AC\}\}/,ENVIRON["AC"]); print}' "$KIT_DIR/review-prompt.md")"
 [[ -n "$invariants" ]] && prompt+=$'\n\nInvariants the change must hold (from the order):\n'"$invariants"
 [[ -n "$rulings" ]] && prompt+=$'\n\nBinding rulings recorded in the order (do not re-litigate; flag only violations):\n'"$rulings"
+if [[ -n "$design_sec" ]]; then
+  prompt+=$'\n\nUI design rows from the order (screen: design ref :: states :: widths):\n'"$design_sec"
+  prompt+=$'\nEvidence screenshots are in '"$UI_EVIDENCE_DIR/$task"$'/ with divergences.md. If you can open images, compare each screenshot with its design ref (local refs only); report unlisted differences, missing states, broken layout at a width, and test/demo wording, under category "design". Listed divergences are not findings unless they break an AC.'
+fi
 # Repo checklist from the dispatcher (base) copy, so a change cannot rewrite its own checklist.
 [[ -f "$DISPATCHER/REVIEW.md" ]] && prompt+=$'\n\nRepository review checklist (REVIEW.md at the base):\n'"$(cat "$DISPATCHER/REVIEW.md")"
 prompt+=$'\n\nBase: '"$base"$'. HEAD: '"$head"'.'

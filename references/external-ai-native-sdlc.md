@@ -17,7 +17,7 @@
 | Bài viết | Quy trình này | Trạng thái |
 |---|---|---|
 | Plan → `intent.md` | `docs/intent/<Mx>.md`: metric thành công, kill date, ràng buộc thật/giả định, kiểm chứng trước; preflight đòi `Intent:` trong order | Có (12-16) |
-| Design → `spec.md` | Order = spec (AC, Invariants, Files, AC tests) | Có; giữ tên order thay vì tách file |
+| Design → `spec.md` | `docs/design/<Mx>.md` + ADR + `ui-map.md` cho milestone; order = spec từng task; bằng chứng UI theo màn × trạng thái × độ rộng | Có (12-16) |
 | Build → `plan.md` + sandbox | `docs/orders/<task>.plan.md`, preflight chặn nếu code commit trước plan; worktree + `guard.sh` | Có (12-16) |
 | Test → CI evals + oracle | run-proof + proof-check + `oracle.sh` + hook exit 2 | Có |
 | Deploy → `REVIEW.md` + cổng release theo tầng | `REVIEW.md` gốc repo, reviewer nhận bản của base; `release.sh` chặn P0/P1/AC missing, tầng 2 đòi release note (rollback, full regression, telemetry watch, owner duyệt) | Có (12-16) |

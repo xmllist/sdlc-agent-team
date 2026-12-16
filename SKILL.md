@@ -93,7 +93,7 @@ Theo "6-Stage Git-Committed Artifact Loop" (xem `references/external-ai-native-s
 | Giai đoạn | Artifact | Ai viết | Script kiểm |
 |---|---|---|---|
 | Plan | `docs/intent/<Mx>.md`: vấn đề, metric thành công, kill date, ràng buộc thật/giả định, kiểm chứng trước | Điều phối + owner | preflight: order có `Intent:`, metric và kill date đã điền |
-| Design | order `docs/orders/<task>.md` = spec (AC, Invariants, Files, AC tests) | Điều phối | preflight |
+| Design | `docs/design/<Mx>.md` (kiến trúc, dữ liệu, máy trạng thái, hợp đồng, UI, bất biến, phương án, chia task) + ADR + `ui-map.md`; order = spec từng task | Điều phối, Fable soát; owner duyệt milestone rủi ro | preflight: dòng `Design:`; ADR khi diff chạm schema/migration/state machine; bằng chứng UI |
 | Build | `docs/orders/<task>.plan.md` + worktree + hook guard | Builder, commit trước code | preflight: commit plan đứng trước commit code đầu tiên |
 | Test | proof related + oracle khóa | Script | run-proof, proof-check |
 | Deploy | `REVIEW.md` ở gốc repo (reviewer nhận bản của base) + `docs/releases/<name>.md` | Điều phối; owner duyệt tầng 2 | review.sh, gate.sh, `release.sh <from> <to> [note]` |
@@ -103,6 +103,17 @@ Theo "6-Stage Git-Committed Artifact Loop" (xem `references/external-ai-native-s
 - Tầng 0 bỏ qua kiểm intent/plan. Tắt bằng `INTENT_REQUIRED=0` / `PLAN_REQUIRED=0` khi dự án chưa cần.
 - `REVIEW.md` và `.review/` là đường dẫn rủi ro: sửa checklist hay script chấm luôn lên tầng 2.
 - Quá kill date mà metric chưa đạt: ghi `Outcome: killed|extended` vào intent; không để trôi. Scorecard đếm intent quá hạn chưa có outcome.
+
+## Thiết kế
+
+**Kỹ thuật.** Mỗi milestone một `docs/design/<Mx>.md` viết sau intent, trước order đầu tiên: kiến trúc (sơ đồ dạng text), mô hình dữ liệu, bảng máy trạng thái (from/event/to/guard/side effect), hợp đồng API/event với mã lỗi và khóa idempotency, bất biến, phương án đã loại, bảng chia task. Quyết định khó đảo (schema, state machine, tiền, bảo mật) có ADR `docs/adr/<NNNN>-<slug>.md`; preflight chặn diff chạm `ADR_TRIGGER_RE` mà không thêm/sửa ADR hoặc order không trỏ `ADR:` tới ADR có sẵn. Order cắt ra từ design và chép nguyên bất biến liên quan.
+
+**UI (trung lập công cụ).** Nguồn thiết kế là gì cũng được: ảnh trong repo, node của công cụ (`figma:…`, `pen:…`), URL.
+- `docs/design/ui-map.md`: mỗi màn một dòng (ID, route, ref, trạng thái bắt buộc, độ rộng). Không có ref thì không dựng.
+- Shell trước, màn sau; màn lớn tách stage.
+- Order UI có `## Design`: `- <màn>: <ref> :: <trạng thái> :: <độ rộng>`. Builder dựng đúng thiết kế; mọi khác biệt ghi vào `docs/evidence/<task>/divergences.md` kèm lý do.
+- Bằng chứng: `docs/evidence/<task>/<màn>-<trạng thái>-<độ rộng>.png` chụp từ HEAD sau commit UI cuối; preflight kiểm đủ tổ hợp, độ tươi và chữ "demo/test" trên UI. Xem 2–3 lượt trước khi gọi reviewer.
+- Task UI (diff khớp `UI_PATHS_RE`) do owner merge dựa trên ảnh trước/sau. `DESIGN_CRITIC=1` thêm Claude reviewer so ảnh với ref; mặc định tắt (bài học: chấm điểm thiết kế làm chậm, dựng đúng frame và liệt kê điểm lệch hiệu quả hơn).
 
 ## Chế độ wave
 

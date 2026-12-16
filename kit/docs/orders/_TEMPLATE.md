@@ -6,6 +6,8 @@ docs/orders/Mx-Ty.plan.md (stage 3) before writing code; see _PLAN_TEMPLATE.md.>
 Kind: normal | risk
 Base: main
 Intent: docs/intent/<Mx>.md
+Design: docs/design/<Mx>.md
+ADR: <docs/adr/NNNN-slug.md, only when the diff touches schema/state machine and the ADR already exists>
 Network: no
 Slice: <Mx-Sn> | none
 
@@ -20,6 +22,11 @@ Slice: <Mx-Sn> | none
 "for every ID absent from a complete day snapshot, the item is closed; a reappearing ID is rejected".
 Each has a table or property test listed under AC tests.>
 - INV1: <statement>
+
+## Design
+<UI tasks only. One row per screen, ids from docs/design/ui-map.md; ref in any tool form.
+Evidence: docs/evidence/<task>/<screen>-<state>-<width>.png + divergences.md, captured after the last UI commit.>
+- S01: <design ref> :: default, empty, error, loading :: 390, 1440
 
 ## Files
 - <exact path; a trailing / means the whole directory>

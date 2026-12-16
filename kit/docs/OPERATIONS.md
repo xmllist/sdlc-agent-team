@@ -18,9 +18,13 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 
 0. Per milestone, with the owner: `docs/intent/<Mx>.md` from `_TEMPLATE.md` (problem, success
    metric, kill date, real vs assumed constraints, verification first). Stage 1, Plan.
+   Then `docs/design/<Mx>.md` (stage 2, Design): architecture, data model, state machines, contracts,
+   UI screens, invariants, alternatives, task cut; one-way decisions get `docs/adr/<NNNN>-<slug>.md`.
+   Fable reviews the design; the owner approves it for risk milestones (`Status: approved <date> by …`).
 1. Pick from `docs/PLAN.md` in order; 2–3 tasks in parallel. Normal tasks go in slices of 3–5.
 2. Write the order from `docs/orders/_TEMPLATE.md` (stage 2, Design: the order is the spec); AC
-   verbatim from PLAN; `Intent:` line points at the milestone intent.
+   verbatim from PLAN; `Intent:` and `Design:` lines point at the milestone artifacts. A diff touching
+   schema, migrations or state machines carries an ADR (or `ADR:` names an existing one).
 3. Open questions → Fable → `## Rulings`.
 4. Brief the builder. Every brief and message starts with
    `Task: <id> | Worktree: <absolute path> | Dispatch: <id>`; the worker refuses a mismatched task.
@@ -105,7 +109,20 @@ messages; never block running workers on a question.
 
 ## 8. Data and UI
 
-Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
+Synthetic data only. UI shows production-like data, no "test"/"demo" wording (`UI_BANNED_RE`).
+
+UI work is tool-neutral; any design tool or plain images work.
+1. Design first: every screen has a row in `docs/design/ui-map.md` with a design ref (repo image,
+   `<tool>:<file>/<node>`, or URL), required states and widths. No ref, no build.
+2. Shell first: layout, navigation and shared components ship before single screens; large screens
+   split into stages.
+3. The order's `## Design` rows name screen, ref, states (default, empty, error, loading as
+   applicable) and widths. Build to the design; every deliberate difference goes into
+   `docs/evidence/<task>/divergences.md` with a reason.
+4. Evidence: `docs/evidence/<task>/<screen>-<state>-<width>.png`, captured from the task HEAD after the
+   last UI commit (preflight checks order). Take 2–3 visual passes before calling the reviewer.
+5. UI tasks (diff matches `UI_PATHS_RE`) are merged by the owner from the PR's before/after images.
+   `DESIGN_CRITIC=1` adds the Claude reviewer comparing evidence with design refs; off by default.
 
 ## 9. Knobs
 
@@ -120,6 +137,10 @@ Synthetic data only. UI shows production-like data, no "test"/"demo" wording.
 | Diff size cap | 400 lines | `.review/config.env` `MAX_DIFF_LINES` | Atomic PRs |
 | Tier 0 paths | docs, *.md | `.review/config.env` `TIER0_PATHS_RE` | No proof, one model review |
 | Secret / one-way-door patterns | see config | `.review/config.env` | guard.sh hook |
+| Design doc required | 1 | `.review/config.env` `DESIGN_REQUIRED` | Preflight `Design:` check |
+| ADR trigger paths | migrations, schema, state machine | `.review/config.env` `ADR_TRIGGER_RE` | ADR required in diff |
+| UI paths / banned wording | see config | `.review/config.env` `UI_PATHS_RE`, `UI_BANNED_RE` | UI evidence checks; owner merge |
+| Design critic | 0 | `.review/config.env` `DESIGN_CRITIC` | Claude reviewer on UI tasks |
 | Intent / plan required | 1 / 1 | `.review/config.env` `INTENT_REQUIRED`, `PLAN_REQUIRED` | Preflight artifact checks |
 | Telemetry window | 30 samples | `telemetry.sh` argument | Baseline for σ levels |
 

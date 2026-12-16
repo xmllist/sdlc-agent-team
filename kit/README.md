@@ -27,6 +27,10 @@ pinned independent reviewers, gate and a one-command pipeline. Bash + git + jq +
 REVIEW.md             repo review checklist; reviewers get the base copy (risk path)
 docs/
   intent/_TEMPLATE.md stage 1: problem, success metric, kill date, constraints
+  design/_TEMPLATE.md stage 2: architecture, data, state machines, contracts, UI, invariants, task cut
+  design/ui-map.md    screen → design ref (any tool) → states → widths
+  adr/_TEMPLATE.md    one-way decisions; required with schema/migration/state-machine diffs
+  evidence/_DIVERGENCES_TEMPLATE.md  per-task screenshots + build-vs-design differences
   orders/_PLAN_TEMPLATE.md  stage 3: builder plan, committed before code
   releases/_TEMPLATE.md     stage 5: rollback, full regression, telemetry watch, owner approval
   runbooks/telemetry.md     stage 6: 1σ log / 2σ diagnose / 3σ fix PR or rollback
@@ -84,7 +88,7 @@ Exit codes everywhere: 0 pass, 1 blocked, 2 could not run.
 | Stage | Artifact | Check |
 |---|---|---|
 | Plan | `docs/intent/<Mx>.md` | preflight: order `Intent:` line, filled success metric and kill date |
-| Design | `docs/orders/<task>.md` (spec) | preflight: title, AC, AC tests resolve |
+| Design | `docs/design/<Mx>.md`, `docs/adr/`, `docs/design/ui-map.md`; order = task spec | preflight: `Design:` line and status; ADR for schema/state-machine diffs; UI rows, evidence per screen × state × width captured after the last UI commit, divergences, no demo wording |
 | Build | `docs/orders/<task>.plan.md` + guard hook | preflight: plan commit precedes first code commit |
 | Test | proof + locked oracle | run-proof, proof-check |
 | Deploy | `REVIEW.md` + `docs/releases/<name>.md` | review.sh, gate.sh, release.sh |

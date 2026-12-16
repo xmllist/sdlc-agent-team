@@ -30,7 +30,9 @@ fi
 order="$(order_file "$wt" "$task")"
 base="$(resolve_base "$wt" "$order")"
 kind="$(risk_kind "$task" "$wt" "$base")"
-say "base ${base:0:10}, route $kind"
+ui="$(ui_files "$wt" "$base")"
+say "base ${base:0:10}, route $kind${ui:+, UI task (owner merges)}"
+critic=0; [[ -n "$ui" && "$DESIGN_CRITIC" == 1 && "$kind" != risk ]] && critic=1
 
 # 2. Proof and proof-check (dispatcher copies). Tier 0 (docs/copy only) has no tests to run.
 log=""
@@ -48,7 +50,7 @@ fi
 before="$(ls "$wt/$REVIEW_DIR" 2>/dev/null | sort || true)"
 cx=0; fx=0
 "$KIT_DIR/review.sh" codex "$task" "$wt" "$base" "$log" >"$TMP_DIR/pipeline-${task}-codex.out" 2>&1 & cpid=$!
-if [[ "$kind" == risk ]]; then
+if [[ "$kind" == risk || $critic -eq 1 ]]; then
   "$KIT_DIR/review.sh" claude "$task" "$wt" "$base" "$log" >"$TMP_DIR/pipeline-${task}-claude.out" 2>&1 & fpid=$!
   wait "$fpid" || fx=$?
 fi

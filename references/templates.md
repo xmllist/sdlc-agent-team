@@ -4,7 +4,7 @@ Bản file thật nằm trong `kit/` (order: `kit/docs/orders/_TEMPLATE.md`, OPE
 
 ## Artifact theo giai đoạn
 
-File thật: `kit/docs/intent/_TEMPLATE.md` (Plan), `kit/docs/orders/_TEMPLATE.md` (Design, spec), `kit/docs/orders/_PLAN_TEMPLATE.md` (Build, builder commit trước code), `kit/REVIEW.md` và `kit/docs/releases/_TEMPLATE.md` (Deploy), `kit/docs/runbooks/telemetry.md` (Maintain).
+File thật: `kit/docs/intent/_TEMPLATE.md` (Plan), `kit/docs/design/_TEMPLATE.md`, `kit/docs/adr/_TEMPLATE.md`, `kit/docs/design/ui-map.md` (Design), `kit/docs/orders/_TEMPLATE.md` (spec từng task, có `## Design` cho UI), `kit/docs/evidence/_DIVERGENCES_TEMPLATE.md` (bằng chứng UI), `kit/docs/orders/_PLAN_TEMPLATE.md` (Build, builder commit trước code), `kit/REVIEW.md` và `kit/docs/releases/_TEMPLATE.md` (Deploy), `kit/docs/runbooks/telemetry.md` (Maintain).
 
 Intent rút gọn:
 
@@ -25,6 +25,8 @@ Outcome: <để trống tới khi quyết: met | killed | extended to <ngày> by
 Kind: normal | risk
 Base: main
 Intent: docs/intent/<Mx>.md
+Design: docs/design/<Mx>.md
+ADR: <chỉ khi diff chạm schema/state machine và ADR đã có>
 Network: no
 Slice: <Mx-Sn> | none
 
@@ -37,6 +39,10 @@ Slice: <Mx-Sn> | none
 ## Invariants
 <Task tiền/trạng thái. Mỗi dòng một mệnh đề kiểm được cho cả họ ca, kèm test bảng/property trong AC tests.>
 - INV1: <với mọi X … thì …>
+
+## Design
+<Chỉ task UI. Một dòng mỗi màn; ID từ docs/design/ui-map.md; ref ở dạng bất kỳ công cụ.>
+- S01: <ref> :: default, empty, error, loading :: 390, 1440
 
 ## Files
 - <đường dẫn chính xác; kết thúc bằng / nghĩa là cả thư mục>

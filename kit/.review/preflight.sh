@@ -58,6 +58,48 @@ if [[ -n "$base" ]]; then
     else ok "plan $plan committed before code"
     fi
   fi
+  if [[ "$tier" != tier0 && "$DESIGN_REQUIRED" == 1 ]]; then
+    design="$(sed -nE 's/^Design: *`?([^` ]+).*/\1/p' "$order" | head -1)"
+    if [[ -z "$design" ]]; then bad "order has no 'Design: $DESIGN_DIR/<Mx>.md' line"
+    elif [[ ! -f "$wt/$design" ]]; then bad "design not found: $design"
+    elif ! grep -qE '^Status: *(draft *$|approved [0-9]{4}-[0-9]{2}-[0-9]{2})' "$wt/$design"; then bad "design $design needs 'Status: draft' or 'Status: approved <date> by <who>'"
+    else ok "design $design ($(sed -nE 's/^Status: *([a-z]+).*/\1/p' "$wt/$design" | head -1))"
+    fi
+  fi
+  if [[ -n "${ADR_TRIGGER_RE:-}" ]] && grep -vE "$TEST_FILE_RE" <<<"$diff" | grep -qE "$ADR_TRIGGER_RE"; then
+    adr_ref="$(sed -nE 's/^ADR: *`?([^` ]+).*/\1/p' "$order" | head -1)"
+    if grep -qE "^$ADR_DIR/[^_][^/]*\.md$" <<<"$diff"; then ok "ADR in diff for schema/state-machine change"
+    elif [[ -n "$adr_ref" && -f "$wt/$adr_ref" ]]; then ok "ADR referenced: $adr_ref"
+    else bad "diff touches schema/migration/state machine ($ADR_TRIGGER_RE); add $ADR_DIR/<NNNN>-<slug>.md or 'ADR: <existing file>' in the order"
+    fi
+  fi
+  ui="$(ui_files "$wt" "$base")"
+  if [[ -n "$ui" ]]; then
+    echo "INFO UI task ($(wc -l <<<"$ui" | tr -d ' ') UI files): owner merges"
+    rows="$(design_rows "$order")"; ev="$UI_EVIDENCE_DIR/$task"
+    if [[ -z "$rows" ]]; then bad "UI diff needs '## Design' rows: - <screen>: <design ref> :: <states> :: <widths>"
+    else
+      missing=0
+      while IFS=$'\t' read -r scr ref states widths; do
+        grep -qE "^\| *$scr *\|" "$wt/$DESIGN_DIR/ui-map.md" 2>/dev/null || bad "screen $scr not in $DESIGN_DIR/ui-map.md"
+        [[ "$ref" == *://* || "$ref" =~ ^[a-z]+: ]] || [[ -e "$wt/$ref" ]] || bad "design ref not found: $ref"
+        for st in ${states//,/ }; do for w in ${widths//,/ }; do
+          compgen -G "$wt/$ev/$scr-$st-$w.*" | grep -qiE '\.(png|jpe?g|webp)$' || { missing=$((missing + 1)); [[ $missing -le 5 ]] && bad "evidence missing: $ev/$scr-$st-$w.png"; }
+        done; done
+      done <<<"$rows"
+      [[ $missing -gt 5 ]] && bad "… $((missing - 5)) more evidence images missing"
+      [[ $missing -eq 0 ]] && ok "evidence for every screen × state × width"
+      [[ -f "$wt/$ev/divergences.md" ]] && ok "divergences listed" || bad "missing $ev/divergences.md (write 'None.' if the build matches)"
+      code_last="$(last_touch "$wt" "$base" "$UI_PATHS_RE")"; ev_last="$(last_touch "$wt" "$base" "^$ev/")"
+      if [[ "$ev_last" -ge "$code_last" ]]; then ok "evidence captured after the last UI change"
+      else bad "evidence is older than UI commit #$code_last; recapture from HEAD"
+      fi
+    fi
+    if [[ -n "${UI_BANNED_RE:-}" ]]; then
+      hits="$(git -C "$wt" diff -U0 "$base"...HEAD -- $ui | grep -E '^\+[^+]' | grep -iE "$UI_BANNED_RE" | head -3 || true)"
+      [[ -z "$hits" ]] && ok "no test/demo wording in UI" || bad "test/demo wording in UI: $(tr '\n' ' ' <<<"$hits" | cut -c1-200)"
+    fi
+  fi
   if grep -qE '(^|/)migrations?/' <<<"$diff"; then
     section "$order" "Migration regressions" | grep -qE '^- ' && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
   fi
