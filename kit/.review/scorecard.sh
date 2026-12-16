@@ -14,8 +14,9 @@ records=("$dir"/*-r[0-9]*.json)
 
 jq -n --argjson cap "$ROUND_CAP" --arg tre "$TASK_RE" '
   [inputs | . + {
-      task: (.task // (input_filename | sub(".*/"; "") | sub("-([a-z]+-)?r[0-9]+\\.json$"; ""))),
-      round: (.round // (input_filename | capture("-r(?<n>[0-9]+)\\.json$").n | tonumber))}]
+      # The file name is what release.sh and the gate trust; the JSON body is reviewer output.
+      task: (input_filename | sub(".*/"; "") | sub("-([a-z]+-)?r[0-9]+\\.json$"; "")),
+      round: (input_filename | capture("-r(?<n>[0-9]+)\\.json$").n | tonumber)}]
   | map(select((.task | test($tre)) and .round and (.findings | type == "array")))
   | group_by(.task)
   | map({

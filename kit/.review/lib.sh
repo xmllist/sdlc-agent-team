@@ -65,26 +65,36 @@ ui_files() {
   git -C "$1" diff --name-only --diff-filter=ACMR "$2"...HEAD | grep -E "$UI_PATHS_RE" | grep -vE "$TEST_FILE_RE" || true
 }
 
-# design_rows <order>: "screen<TAB>ref<TAB>states<TAB>widths" per "## Design" row.
+# design_rows <order>: "screen<TAB>ref<TAB>states<TAB>widths" per "## Design" row;
+# a malformed row (wrong field count, empty states/widths, ref with spaces) prints "!BAD<TAB><row>".
 design_rows() {
   section "$1" Design | awk '
     function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
     /^- *[A-Za-z0-9_.-]+:/ {
       line = $0; sub(/^- */, "", line); scr = line; sub(/:.*/, "", scr); sub(/^[^:]*:/, "", line)
-      n = split(line, f, "::"); if (n != 3) next
-      ref = trim(f[1]); if (ref ~ /[[:space:]<>]/ || ref == "") next
-      print scr "\t" ref "\t" trim(f[2]) "\t" trim(f[3])
+      n = split(line, f, "::"); ref = trim(f[1]); st = trim(f[2]); w = trim(f[3])
+      if (ref ~ /^<.*>$/) next                                   # template placeholder row
+      if (n != 3 || ref == "" || ref ~ /[[:space:]<>]/ || st == "" || w == "") { print "!BAD\t" $0; next }
+      print scr "\t" ref "\t" st "\t" w
     }'
 }
 
-# last_touch <worktree> <base> <regex>: 1-based position (oldest first) of the last commit in base..HEAD
-# that changes a path matching regex; 0 when none.
+# commit_files <worktree> <commit>: paths a commit changes against its first parent (merges included).
+# (diff-tree -m lists the diff against every parent, so a merge would also show the side branch's files.)
+commit_files() { git -C "$1" diff --name-only "$2^1" "$2" 2>/dev/null || git -C "$1" diff-tree --root --no-commit-id --name-only -r "$2"; }
+
+# has <regex> <text>: grep -qE on a here-string. Never pipe into grep -q under pipefail: grep -q exits
+# at the first match, the writer gets SIGPIPE and the pipeline reports failure on a match.
+has() { grep -qE -- "$1" <<<"$2"; }
+
+# last_touch <worktree> <base> <regex>: 1-based position (oldest first, first-parent line, merges
+# included) of the last commit in base..HEAD that changes a path matching regex; 0 when none.
 last_touch() {
   local i=0 at=0 c
   while read -r c; do
     [[ -z "$c" ]] && continue; i=$((i + 1))
-    git -C "$1" diff-tree --no-commit-id --name-only -r "$c" | grep -qE "$3" && at=$i
-  done < <(git -C "$1" rev-list --reverse --no-merges "$2"..HEAD)
+    has "$3" "$(commit_files "$1" "$c")" && at=$i
+  done < <(git -C "$1" rev-list --reverse --first-parent "$2"..HEAD)
   echo "$at"
 }
 
@@ -92,4 +102,10 @@ last_touch() {
 artifacts_bind() {
   local m; m="$(sed -nE 's/^M([0-9]+)-.*/\1/p' <<<"$1")"
   [[ -z "$m" || "$m" -ge "${ARTIFACTS_FROM_MILESTONE:-0}" ]]
+}
+
+# valid_date <YYYY-MM-DD>: 0 when it is a real calendar date (BSD and GNU date).
+valid_date() {
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  [[ "$(date -j -f %F "$1" +%F 2>/dev/null || date -d "$1" +%F 2>/dev/null)" == "$1" ]]
 }

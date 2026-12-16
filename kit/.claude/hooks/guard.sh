@@ -29,8 +29,27 @@ if [[ -n "$rel" ]]; then
 fi
 if [[ "$tool" == Bash && -n "$cmd" ]]; then
   grep -qiE -- "$DENY_CMD_RE" <<<"$cmd" && block "command matches DENY_CMD_RE (one-way door); ask the owner."
-  if grep -qE -- '(^|[[:space:]/])\.env(\.[A-Za-z0-9_-]+)?([[:space:]]|$)' <<<"$cmd" && ! grep -qE -- '\.env\.example' <<<"$cmd"; then
-    block "command touches a .env file; agents never read secrets."
+  # Secrets: every word of the command (split on quotes, shell operators and ':' as in HEAD:.env)
+  # is checked as a path, so cat/less/cp/git show/redirections cannot reach a secret either.
+  while IFS= read -r w; do
+    [[ -z "$w" ]] && continue; w="${w#"$root"/}"; w="${w#./}"
+    if grep -qE -- "$SECRET_PATH_RE" <<<"$w" && ! grep -qE -- "${SECRET_ALLOW_RE:-^$}" <<<"$w"; then
+      block "command names $w, which matches SECRET_PATH_RE; agents never read or write secrets."
+    fi
+  done < <(tr "\"'\`;|&<>()=:[:space:]" '\n' <<<"$cmd")
+  # Locked oracle: a command naming a locked test together with any write form is refused.
+  # Commands that write without naming the file (globs, 'git checkout .') are caught afterwards by the
+  # oracle check in preflight.sh and proof, which compare blobs against the locked commit.
+  if [[ -f "$root/.review/tmp/oracle.txt" ]]; then
+    write_re='(^|[^A-Za-z])(tee|cp|mv|rm|ln|install|truncate|patch|dd|unlink|shred)([^A-Za-z]|$)|sed[[:space:]]+(-[A-Za-z]*[[:space:]]+)*-[A-Za-z]*i|perl[[:space:]]+-[A-Za-z]*i|(python3?|node|ruby|perl|deno|bun)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[ce]([[:space:]]|$)|git[[:space:]]+(checkout|restore|apply|am|mv|rm|stash|reset|cherry-pick|revert|update-index)([^A-Za-z]|$)'
+    while IFS= read -r f; do
+      [[ -z "$f" ]] && continue
+      grep -qF -- "$f" <<<"$cmd" || continue
+      fre="$(sed 's/[][\.*^$+?(){}|/]/\\&/g' <<<"$f")"
+      if grep -qE -- "$write_re" <<<"$cmd" || grep -qE -- ">>?[[:space:]]*[\"']?[^[:space:]&]*$fre" <<<"$cmd"; then
+        block "command may write $f, a locked test oracle. Change the implementation, not the test."
+      fi
+    done <"$root/.review/tmp/oracle.txt"
   fi
 fi
 exit 0

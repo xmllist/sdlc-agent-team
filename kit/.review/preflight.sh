@@ -15,7 +15,7 @@ full() { [[ "$PREFLIGHT_CHECKS" == all ]]; }
 
 [[ "$wt" != "$DISPATCHER" ]] && ok "worktree is not the dispatcher" || bad "pass the task worktree, not the dispatcher checkout"
 [[ -f "$order" ]] && ok "order $ORDERS_DIR/$task.md" || { bad "order not found: $order"; echo "preflight: $fails failed"; exit 1; }
-head -1 "$order" | grep -qE "^# Order ${task}( |$)" && ok "order title" || bad "first line must be '# Order $task — <title>'"
+has "^# Order ${task}( |$)" "$(head -1 "$order")" && ok "order title" || bad "first line must be '# Order $task — <title>'"
 is_clean "$wt" && ok "worktree clean, HEAD committed" || bad "worktree has uncommitted or untracked files"
 full && { is_clean "$DISPATCHER" && ok "dispatcher clean" || bad "dispatcher checkout has local changes (owner files must be committed)"; }
 
@@ -49,8 +49,11 @@ if [[ -n "$base" ]]; then
     intent="$(sed -nE 's/^Intent: *`?([^` ]+).*/\1/p' "$order" | head -1)"
     if [[ -z "$intent" ]]; then abad "order has no 'Intent: $INTENT_DIR/<Mx>.md' line"
     elif [[ ! -f "$wt/$intent" ]]; then abad "intent not found: $intent"
-    elif ! grep -qE '^Success metric: *[^< ]' "$wt/$intent" || ! grep -qE '^Kill date: *[0-9]{4}-[0-9]{2}-[0-9]{2}' "$wt/$intent"; then
-      abad "intent $intent needs a filled 'Success metric:' and 'Kill date: YYYY-MM-DD'"
+    elif ! metric="$(sed -nE '/^Success metric:/{s/^Success metric: *//;p;q;}' "$wt/$intent")" || [[ -z "$metric" ]] \
+         || has '^<|(^|[^A-Za-z])(TBD|TODO|TBA|FIXME|N/?A)([^A-Za-z]|$)|^\?+$' "$metric"; then
+      abad "intent $intent needs a filled 'Success metric:' (no placeholder, TBD or TODO)"
+    elif ! kill="$(sed -nE '/^Kill date:/{s/^Kill date: *([0-9-]*).*/\1/;p;q;}' "$wt/$intent")" || ! valid_date "$kill"; then
+      abad "intent $intent needs 'Kill date: YYYY-MM-DD' with a real calendar date"
     else ok "intent $intent"
     fi
   fi
@@ -59,10 +62,11 @@ if [[ -n "$base" ]]; then
     git -C "$wt" cat-file -e "$base:$plan" 2>/dev/null && plan_at=0
     while read -r c; do
       [[ -z "$c" ]] && continue; i=$((i + 1))
-      names="$(git -C "$wt" diff-tree --no-commit-id --name-only -r "$c")"
-      [[ -z "$plan_at" ]] && grep -qxF "$plan" <<<"$names" && plan_at=$i
-      if [[ -z "$code_at" ]] && grep -vE "$TEST_FILE_RE" <<<"$names" | grep -vqE "$TIER0_PATHS_RE"; then code_at=$i; fi
-    done < <(git -C "$wt" rev-list --reverse --no-merges "$base"..HEAD)
+      names="$(commit_files "$wt" "$c")"
+      [[ -z "$plan_at" ]] && grep -qxF -- "$plan" <<<"$names" && plan_at=$i
+      code_names="$(grep -vE "$TEST_FILE_RE" <<<"$names" | grep -vE "$TIER0_PATHS_RE" || true)"
+      [[ -z "$code_at" && -n "$code_names" ]] && code_at=$i
+    done < <(git -C "$wt" rev-list --reverse --first-parent "$base"..HEAD)
     if [[ ! -f "$wt/$plan" ]]; then abad "plan $plan missing (builder commits it before code)"
     elif [[ -z "$plan_at" ]]; then abad "plan $plan exists but no commit in range adds it"
     elif [[ -n "$code_at" && "$plan_at" -ge "$code_at" ]]; then abad "plan committed in commit #$plan_at, code already in commit #$code_at; plan must come first"
@@ -77,10 +81,10 @@ if [[ -n "$base" ]]; then
     else ok "design $design ($(sed -nE 's/^Status: *([a-z]+).*/\1/p' "$wt/$design" | head -1))"
     fi
   fi
-  if [[ -n "${ADR_TRIGGER_RE:-}" ]] && grep -vE "$TEST_FILE_RE" <<<"$diff" | grep -qE "$ADR_TRIGGER_RE"; then
+  if [[ -n "${ADR_TRIGGER_RE:-}" ]] && has "$ADR_TRIGGER_RE" "$(grep -vE "$TEST_FILE_RE" <<<"$diff" || true)"; then
     adr_ref="$(sed -nE 's/^ADR: *`?([^` ]+).*/\1/p' "$order" | head -1)"
-    if grep -qE "^$ADR_DIR/[^_][^/]*\.md$" <<<"$diff"; then ok "ADR in diff for schema/state-machine change"
-    elif [[ -n "$adr_ref" && -f "$wt/$adr_ref" ]]; then ok "ADR referenced: $adr_ref"
+    if has "^$ADR_DIR/[^_/][^/]*\.md$" "$diff"; then ok "ADR in diff for schema/state-machine change"
+    elif [[ -n "$adr_ref" && "$adr_ref" =~ ^$ADR_DIR/[^_/][^/]*\.md$ && -f "$wt/$adr_ref" ]]; then ok "ADR referenced: $adr_ref"
     else abad "diff touches schema/migration/state machine ($ADR_TRIGGER_RE); add $ADR_DIR/<NNNN>-<slug>.md or 'ADR: <existing file>' in the order"
     fi
   fi
@@ -92,10 +96,11 @@ if [[ -n "$base" ]]; then
     else
       missing=0
       while IFS=$'\t' read -r scr ref states widths; do
+        [[ "$scr" == '!BAD' ]] && { abad "malformed Design row (need '- <screen>: <ref> :: <states> :: <widths>'): $ref"; continue; }
         grep -qE "^\| *$scr *\|" "$wt/$UI_MAP_FILE" 2>/dev/null || abad "screen $scr not in $UI_MAP_FILE"
         [[ "$ref" == *://* || "$ref" =~ ^[a-z]+: ]] || [[ -e "$wt/$ref" ]] || abad "design ref not found: $ref"
         for st in ${states//,/ }; do for w in ${widths//,/ }; do
-          compgen -G "$wt/$ev/$scr-$st-$w.*" | grep -qiE '\.(png|jpe?g|webp)$' || { missing=$((missing + 1)); [[ $missing -le 5 ]] && abad "evidence missing: $ev/$scr-$st-$w.png"; }
+          has '\.([Pp][Nn][Gg]|[Jj][Pp][Ee]?[Gg]|[Ww][Ee][Bb][Pp])$' "$(compgen -G "$wt/$ev/$scr-$st-$w.*" || true)" || { missing=$((missing + 1)); [[ $missing -le 5 ]] && abad "evidence missing: $ev/$scr-$st-$w.png"; }
         done; done
       done <<<"$rows"
       [[ $missing -gt 5 ]] && abad "… $((missing - 5)) more evidence images missing"
@@ -111,8 +116,8 @@ if [[ -n "$base" ]]; then
       [[ -z "$hits" ]] && ok "no test/demo wording in UI" || abad "test/demo wording in UI: $(tr '\n' ' ' <<<"$hits" | cut -c1-200)"
     fi
   fi
-  if grep -qE '(^|/)migrations?/' <<<"$diff"; then
-    section "$order" "Migration regressions" | grep -qE '^- ' && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
+  if has '(^|/)migrations?/' "$diff"; then
+    has '^- ' "$(section "$order" "Migration regressions")" && ok "Migration regressions listed" || bad "diff has a migration; order needs '## Migration regressions'"
   fi
 else
   bad "base does not resolve (PROOF_BASE, 'Base:' line or $DEFAULT_BASE)"
@@ -130,7 +135,7 @@ if [[ "$tier" != tier0 ]]; then
     elif ! grep -qF -- "$name" "$wt/$file"; then bad "AC test name not found in $file: $name"
     fi
   done < <(section "$order" "AC tests" | grep -E '^- AC[0-9]+:')
-  section "$order" "AC tests" | grep -qE '^- AC[0-9]+:' && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
+  has '^- AC[0-9]+:' "$(section "$order" "AC tests")" && ok "AC tests rows present" || bad "order has no '## AC tests' rows"
 else
   ok "tier0 (reversible paths only): AC tests not required"
 fi
