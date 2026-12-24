@@ -11,7 +11,7 @@ ok() { echo "OK   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # Artifact checks bind tasks of milestone >= ARTIFACTS_FROM_MILESTONE; earlier tasks get a NOTE.
 # Intent, plan and design bind every tier except tier0: a diff wholly inside TIER0_PATHS_RE
-# (docs and markdown) changes no behaviour, so it needs no metric, plan or design of its own.
+# (Markdown by default) needs no metric, plan or design of its own.
 if artifacts_bind "$task"; then abad() { bad "$@"; }; else abad() { echo "NOTE (before M$ARTIFACTS_FROM_MILESTONE) $*"; }; fi
 full() { [[ "$PREFLIGHT_CHECKS" == all ]]; }
 

@@ -36,7 +36,7 @@
 
 ## Khác biệt có chủ đích
 
-- **Tầng 0 vẫn có một model review**, đúng như bài ("auto-merge on green CI + AI review"); tầng 0 không bao giờ áp khi diff chạm đường dẫn rủi ro.
+- **Tầng 0** có một lượt review nội dung. Riêng cập nhật một dòng STATUS sau merge có thể dùng script đối chiếu PR và test bảng khi dự án đã cấu hình. Đường dẫn rủi ro luôn lên tầng 2.
 - **Hai reviewer khác hãng thay cho "2+ senior"**: owner là người duy nhất, nên độc lập về model thay cho số người; owner vẫn duyệt merge và release tầng 2.
 - **Order thay cho `spec.md`**: đã có kiểm tra máy trên order (AC tests, Files); đổi tên không thêm giá trị.
 - **Trần vòng và quy tắc không hội tụ** không có trong bài; đến từ kinh nghiệm thật (một task 12 vòng).

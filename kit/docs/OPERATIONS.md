@@ -10,7 +10,7 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 | Owner | <name> | Merges risk tasks, UI, irreversible or outward actions; business/legal decisions |
 | Coordinator | Claude Opus, main session | Picks tasks, writes orders, runs pipeline, opens PRs, merges normal tasks |
 | Builder | Strongest available Claude model as a worker; Codex worker for normal tasks when Claude tokens run low | One worktree and branch per task |
-| Reviewer 1 | Codex CLI, pinned in `.review/config.env` | Every task |
+| Reviewer 1 | Codex CLI, pinned in `.review/config.env` | Every model review |
 | Reviewer 2 | Claude (Fable) via `claude -p --restricted` | Risk tasks |
 | Technical decider | Fable agent | Open questions first; owner only if Fable is unsure |
 
@@ -21,7 +21,10 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
    Then `docs/design/<Mx>.md` (stage 2, Design): architecture, data model, state machines, contracts,
    UI screens, invariants, alternatives, task cut; one-way decisions get `docs/adr/<NNNN>-<slug>.md`.
    Fable reviews the design; the owner approves it for risk milestones (`Status: approved <date> by …`).
-1. Pick from `docs/PLAN.md` in order; 2–3 tasks in parallel. Normal tasks go in slices of 3–5.
+1. Register work before editing, including documentation. Check PLAN, STATUS, orders, branches and
+   open PRs. Reuse the ID for the same work. For new work add the next free ID and AC to PLAN,
+   a registered row to STATUS and a matching order. Bundle them in the change PR, in the same
+   commit when the plan and test ordering rules allow it. Run 2–3 tasks in parallel.
 2. Write the order from `docs/orders/_TEMPLATE.md` (stage 2, Design: the order is the spec); AC
    verbatim from PLAN; `Intent:` and `Design:` lines point at the milestone artifacts. A diff touching
    schema, migrations or state machines carries an ADR (or `ADR:` names an existing one).
@@ -36,17 +39,24 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 6. Coordinator checks Known traps, then `.review/pipeline.sh <task> <worktree>` in the background.
 7. Fix P0/P1, fix or answer P2, rerun. See §4 for the round cap.
 8. PR with before/after evidence. Normal: coordinator merges. Risk: owner merges (batched 2–3).
-9. Delete the branch only after the PR state is MERGED. Update `docs/STATUS.md`.
+9. Match the checked HEAD when merging. Confirm MERGED before deleting the branch. Update `docs/STATUS.md`.
 
 ## 3. Risk tiers
 
 | Tier | When | Proof | Reviewers | Merge | Release |
 |---|---|---|---|---|---|
-| 0 reversible | every path matches `TIER0_PATHS_RE` | none | 1 model | coordinator on green CI | records only |
+| 0 documentation | every path matches `TIER0_PATHS_RE` | diff check | 1 content review | coordinator | records only |
+| 0 merge status | opted-in, one existing normal task row | diff, merged PR metadata and board tests | script | coordinator | PR evidence |
 | 1 normal | everything else | related | Codex | coordinator | records only |
 | 2 one-way door | `risk-tasks.txt` or a `risk-paths.txt` path (auth, money, schema, secrets, deploy, `REVIEW.md`, `.review/`) | related + locked oracle | Codex + Claude | owner | release note: rollback, full regression, telemetry watch, owner approval |
 
 Tier 0 skips intent and plan checks. Tiers 1–2 need both (`INTENT_REQUIRED`, `PLAN_REQUIRED`).
+
+Enable the status check on the trusted base by setting `STATUS_REPO` and `STATUS_TEST_FILE`.
+Use the four-column board format in the kit README. A STATUS-only update must change one existing
+row to merged. The CLI checks each PR against the task, target and base history and runs the
+board tests from the base. Missing evidence or a total of 30 seconds blocks this path.
+Risk tasks and paths take precedence. Other document changes get one content review.
 
 Atomic PRs: diff ≤ `MAX_DIFF_LINES` (400, tests excluded) or an owner `Large diff:` line in the order.
 
@@ -97,10 +107,14 @@ needs a committed release note from `docs/releases/_TEMPLATE.md` with an owner a
 PR or the rollback pre-approved in the release note. `.review/telemetry.sh` classifies; it is a
 skeleton until a real metrics export feeds it.
 
-## 6. CI
+## 6. Local CI
 
-<hosted or self-hosted; OS; worker count. Local results are not hosted checks. Wave PRs may fail a
-single-task gate; owner merges by exception and the PR says so.>
+Keep GitHub Actions off, including self-hosted runners. From the clean dispatcher at the base run
+`VITEST_MAX_WORKERS=1 PROOF_SCOPE=related .review/pipeline.sh "$task" "$worktree"`.
+Read the pipeline summary first. Record base and candidate SHA, OS, workers, command, scope,
+test counts, phase and total times, reviewers and blockers in the PR. Reuse complete evidence
+for identical inputs. Recheck after changes. Clean up only session-owned temporary files,
+processes and worktrees on success, failure and interruption.
 
 ## 7. Decisions and questions
 
@@ -135,7 +149,9 @@ UI work is tool-neutral; any design tool or plain images work.
 | Test workers | 1 scoped / 4 final gate | here | Flakiness vs speed |
 | Risk lists | — | `.review/risk-*.txt` | Second reviewer, owner merge |
 | Diff size cap | 400 lines | `.review/config.env` `MAX_DIFF_LINES` | Atomic PRs |
-| Tier 0 paths | docs, *.md | `.review/config.env` `TIER0_PATHS_RE` | No proof, one model review |
+| Tier 0 paths | Markdown, README | `.review/config.env` `TIER0_PATHS_RE` | Diff check and content review |
+| STATUS verification | disabled | `.review/config.env` `STATUS_REPO`, `STATUS_TEST_FILE` | Single-row merge check under 30 seconds |
+| Reviewer deadlines | 45 / 120 / 300 seconds | `.review/config.env` `REVIEW_TIMEOUT_SECONDS` | Per reviewer for docs, normal and risk. Timeout blocks |
 | Secret / one-way-door patterns | see config | `.review/config.env` | guard.sh hook |
 | Design doc required | 1 | `.review/config.env` `DESIGN_REQUIRED` | Preflight `Design:` check |
 | ADR trigger paths | migrations, schema, state machine | `.review/config.env` `ADR_TRIGGER_RE` | ADR required in diff |

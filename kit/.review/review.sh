@@ -31,6 +31,7 @@ design_sec="$(design_rows "$order" | tr '\t' ' ')"
 n=1; while [[ -e "$out_dir/${task}${suffix}-r${n}.json" ]]; do n=$((n + 1)); done
 json="$out_dir/${task}${suffix}-r${n}.json"; md="${json%.json}.md"
 raw="$TMP_DIR/${who}-${task}-r${n}.raw"
+: >"$raw"
 
 prompt="$(TASK="$task" AC="$ac" awk '{gsub(/\{\{TASK\}\}/,ENVIRON["TASK"]); gsub(/\{\{AC\}\}/,ENVIRON["AC"]); print}' "$KIT_DIR/review-prompt.md")"
 [[ -n "$invariants" ]] && prompt+=$'\n\nInvariants the change must hold (from the order):\n'"$invariants"
@@ -49,6 +50,9 @@ if [[ -n "$proof_log" ]]; then
 fi
 
 rc=0
+limit="${REVIEW_TIMEOUT_SECONDS:-120}"
+[[ "$limit" =~ ^[1-9][0-9]{0,5}$ ]] || die "invalid REVIEW_TIMEOUT_SECONDS"
+bounded=(node "$KIT_DIR/bounded.mjs" "$((limit * 1000))")
 if [[ "$who" == codex ]]; then
   pin=(-m "$CODEX_MODEL" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
@@ -56,29 +60,36 @@ if [[ "$who" == codex ]]; then
     [[ -f "$REVIEW_CODEX_HOME/config.toml" ]] || die "REVIEW_CODEX_HOME has no config.toml: $REVIEW_CODEX_HOME"
     export CODEX_HOME="$REVIEW_CODEX_HOME"
   fi
-  printf '%s\n' "$diff" | codex exec -C "$wt" -s read-only --ephemeral "${pin[@]}" \
+  printf '%s\n' "$diff" | "${bounded[@]}" codex exec -C "$wt" -s read-only --ephemeral "${pin[@]}" \
     --output-schema "$KIT_DIR/verdict.schema.json" -o "$raw" "$prompt" >"$raw.log" 2>&1 || rc=$?
-  verdict_filter='.'
   model="$CODEX_MODEL"; effort="$CODEX_EFFORT"; endpoint="${CODEX_ENDPOINT:-default}"
 else
   { printf '%s\n\nYou may Read, Grep and Glob the repository. The diff follows.\n<diff>\n%s\n</diff>\n' "$prompt" "$diff"; } \
-    | (cd "$wt" && claude -p --model "$CLAUDE_REVIEW_MODEL" --restricted --tools "Read,Grep,Glob" \
+    | (cd "$wt" && "${bounded[@]}" claude -p --model "$CLAUDE_REVIEW_MODEL" --restricted --tools "Read,Grep,Glob" \
         --no-session-persistence --output-format json --json-schema "$(jq -c . "$KIT_DIR/verdict.schema.json")") \
     >"$raw" 2>"$raw.log" || rc=$?
-  verdict_filter='.structured_output'
   model="$CLAUDE_REVIEW_MODEL"; effort="default"; endpoint="claude-cli"
 fi
 
-if [[ $rc -ne 0 ]] || ! jq -e "$verdict_filter | type == \"object\" and has(\"findings\") and ((.ac_coverage // []) | length) > 0" "$raw" >/dev/null 2>&1; then
+# Keep the original response for diagnostics. Decode exactly one object before writing a record.
+if [[ $rc -ne 0 ]] || ! verdict="$(jq -Rse --arg who "$who" '
+  gsub("^\\s+|\\s+$"; "") |
+  if startswith("```") then capture("^```(json)?\\r?\\n(?<body>[\\s\\S]+)\\r?\\n```$").body else . end |
+  fromjson | if $who == "claude" then .structured_output else . end |
+  select(type == "object" and (.findings | type == "array") and
+    (.ac_coverage | type == "array" and length > 0) and
+    (.not_checked | type == "array") and (.summary | type == "string"))
+' "$raw" 2>/dev/null)"; then
   details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
   { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
+  [[ "$rc" != 124 ]] || die "$who timed out after ${limit}s; details: $details"
   die "$who returned no structured verdict; details: $details"
 fi
 
 jq --arg tool "$who" --arg model "$model" --arg effort "$effort" --arg endpoint "$endpoint" \
    --arg base "$base" --arg head "$head" --arg task "$task" --argjson round "$n" \
-   "$verdict_filter + {task:\$task, round:\$round, base:\$base, head:\$head,
-     reviewer:{tool:\$tool, model:\$model, effort:\$effort, endpoint:\$endpoint}}" "$raw" >"$json"
+   '. + {task:$task, round:$round, base:$base, head:$head,
+     reviewer:{tool:$tool, model:$model, effort:$effort, endpoint:$endpoint}}' <<<"$verdict" >"$json"
 
 {
   echo "# Review $task round $n ($who)"

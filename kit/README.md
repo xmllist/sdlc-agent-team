@@ -13,6 +13,8 @@ pinned independent reviewers, gate and a one-command pipeline. Bash + git + jq +
   review.sh           codex | claude reviewer, pinned, JSON verdict, script fills head/base/reviewer
   gate.sh             P0/P1, AC coverage, owner waivers, required reviewers, round cap
   pipeline.sh         archive → preflight → proof → reviewers → gate → commit records
+  bounded.mjs         apply a deadline to a command and its child process group
+  check-status.mjs    verify a single merge update against GitHub and the trusted board suite
   oracle.sh           lock / unlock the red AC tests (untouchable test oracle)
   scorecard.sh        rounds, first-pass rate, reverts, evidence→decision time, kill dates, top categories
   release.sh          risk-tiered release gate over a commit range (tier 2 needs a release note)
@@ -56,14 +58,19 @@ arguments and write JUnit XML into `$REPORT_DIR`. Examples:
 | pytest | `pytest -p no:cacheprovider --junitxml="$REPORT_DIR/junit.xml"` |
 | Go | `gotestsum --junitfile "$REPORT_DIR/junit.xml" --` (pass packages, adapt selection) |
 
-Reviewer pins can be overridden per run: `CODEX_MODEL=… CLAUDE_REVIEW_MODEL=… .review/pipeline.sh …`.
+Use reviewer pins compatible with your provider. For a local router that serves GLM, set
+`CODEX_MODEL=glm/glm-5.3-flash`, `CODEX_PROVIDER` and `CODEX_ENDPOINT` and use a provider-only
+`REVIEW_CODEX_HOME`. Keep credentials outside the repository. Each reviewer gets 45 seconds
+for Tier 0, 120 for normal and 300 for risk work. `REVIEW_TIMEOUT_SECONDS` overrides these limits.
+A timeout stops the review and records diagnostics. The next run needs a fresh verdict.
 
 ## Run
 
 ```bash
 # dispatcher checkout: clean, detached at the base (main, or PROOF_BASE for a wave base)
-git -C ~/repo switch --detach origin/main
-.review/pipeline.sh M1-T1 /abs/path/to/worktree > .review/tmp/M1-T1.out 2>&1 &
+cd ~/repo
+git switch --detach origin/main
+VITEST_MAX_WORKERS=1 PROOF_SCOPE=related .review/pipeline.sh M1-T1 /abs/path/to/worktree
 ```
 
 Lock the oracle after the builder commits the red AC tests, before any implementation:
@@ -72,7 +79,7 @@ Lock the oracle after the builder commits the red AC tests, before any implement
 .review/oracle.sh lock M1-T1 /abs/path/to/worktree     # dispatcher record + worktree list for guard.sh
 ```
 
-Tiers (`risk_kind`): `tier0` (every changed path matches `TIER0_PATHS_RE`: no proof, one model
+Tiers (`risk_kind`): `tier0` (Markdown or README by default, whitespace check and one content
 review), `normal`, `risk` (risk-tasks.txt or a risk path: two reviewers, owner merges). Preflight fails
 diffs above `MAX_DIFF_LINES` (tests excluded) unless the order has `Large diff: <reason> (owner <date>)`.
 
@@ -82,6 +89,43 @@ Outputs: `.review/tmp/proof-<task>-<sha7>.{log,scope.json,check.json}`, summary
 `PIPELINE_COMMIT=0` disables).
 
 Exit codes everywhere: 0 pass, 1 blocked, 2 could not run.
+
+Run CI locally. Put the base and HEAD, command, selected tests, time per phase, total time and any
+blockers from the summary in the PR. Related proof combines changed tests, mapped AC tests and
+listed regressions once. It reports missing regression paths together before starting the runner.
+
+## Merge status
+
+Opt in on the trusted base only for projects with a four-column `docs/STATUS.md` table, a
+Node test file for the board, Node 22+ and authenticated read access through `gh`.
+Set these in `.review/config.env` and commit the settings and suite before using this route.
+
+```bash
+STATUS_REPO='owner/repo'
+STATUS_TEST_FILE='scripts/status-board.test.mjs'
+```
+
+Run the same pipeline command with the existing task ID. The diff must contain exactly one
+changed row between the two markers. For example, change the second line below to
+`| M1-T1 Search | merged | r1 | #17 |`.
+
+```markdown
+<!-- status-board:start -->
+| M1-T1 Search | review-passed | r1 | — |
+<!-- status-board:end -->
+```
+
+Allowed prior states are `registered`, `in-review` and `review-passed`. Preserve the title and
+review round. To replace an earlier PR number, append it to the title as ` (#12)`. Both PRs
+must verify. Each PR needs an exact task scope such as `feat(M1-T1): search`, a merged state,
+the configured default branch and a merge commit in the base history. Each query gets 9 seconds.
+The base runs the board suite. The whole check must finish in under 30 seconds, including preflight.
+Keep the summary as PR evidence. This route creates no model review record.
+
+Missing evidence or a failed test blocks the update. Mixed changes use the corresponding regular
+route. Risk, UI and slice work stay outside this check. Leave `STATUS_REPO` empty to keep the
+standard content review. Existing installs need to port the changed files manually because
+`bootstrap.sh` preserves local customizations.
 
 ## Artifact loop
 

@@ -146,3 +146,29 @@ test('missing regression files are reported together before tests run', (t) => {
   assert.match(result.output, /second\.test\.js/);
   assert.equal(result.calls, '');
 });
+
+test('a single fenced reviewer response is accepted and multiple responses block', (t) => {
+  const f = fixture(t, "STATUS_REPO=''\n");
+  f.update();
+  const answer = JSON.stringify(verdict);
+  const extra = f.run({ env: { ANSWER: answer + '\n' + answer } });
+  assert.notEqual(extra.code, 0, extra.output);
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
+  const valid = f.run({ env: { ANSWER: '```json\n' + answer + '\n```' } });
+  assert.equal(valid.code, 0, valid.output);
+  assert.equal(valid.calls, 'codex');
+});
+
+test('an executable status file or a missing trusted suite cannot take the fast route', (t) => {
+  const f = fixture(t, "STATUS_TEST_FILE='missing.test.mjs'\n");
+  f.update();
+  const missing = f.run();
+  assert.notEqual(missing.code, 0, missing.output);
+  assert.equal(missing.calls, '');
+  const g = fixture(t);
+  chmodSync(join(g.work, 'docs/STATUS.md'), 0o755);
+  g.update();
+  const mode = g.run();
+  assert.notEqual(mode.code, 0, mode.output);
+  assert.equal(mode.calls, '');
+});
