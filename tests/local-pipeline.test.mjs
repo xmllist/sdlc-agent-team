@@ -159,6 +159,75 @@ test('missing regression files are reported together before tests run', (t) => {
   assert.equal(result.calls, '');
 });
 
+test('preflight and proof independently require a test mapping for every order AC', (t) => {
+  const f = fixture(t, [
+    'INTENT_REQUIRED=0', 'DESIGN_REQUIRED=0', 'PLAN_REQUIRED=0',
+    'LINT_CMD=""', 'FORMAT_CMD=""', 'TYPECHECK_CMD=""',
+    'TEST_CMD=\'env -u NODE_TEST_CONTEXT node --test --test-reporter=junit --test-reporter-destination="$REPORT_DIR/junit.xml"\'',
+  ].join('\n'));
+  const candidate = join(f.work, 'docs/orders/M1-T1.md');
+  appendFileSync(candidate, '- Reject negatives\n\n## AC tests\n- AC1: double.test.mjs :: double positive\n');
+  writeFileSync(join(f.work, 'double.test.mjs'), [
+    'import { test } from "node:test";',
+    'import assert from "node:assert/strict";',
+    'const double = n => n * 2;',
+    'test("double positive", () => assert.equal(double(2), 4));',
+  ].join('\n'));
+  f.commit(f.work);
+  for (const SKIP_PREFLIGHT of ['0', '1']) {
+    const result = f.run({ env: { SKIP_PREFLIGHT } });
+    assert.notEqual(result.code, 0, result.output);
+    assert.match(result.output, SKIP_PREFLIGHT === '0' ? /preflight failed/ : /proof-check: fail 1\/1/);
+    assert.match(result.output, /AC2/);
+    assert.equal(result.calls, '');
+  }
+  appendFileSync(candidate, '- AC3: double.test.mjs :: double positive\n');
+  f.commit(f.work);
+  const extra = f.run();
+  assert.match(extra.output, /AC3/);
+  assert.notEqual(extra.code, 0, extra.output);
+});
+
+test('review rejects incomplete AC coverage before recording a round', (t) => {
+  const f = fixture(t);
+  appendFileSync(join(f.work, 'docs/orders/M1-T1.md'), '- Document it\n');
+  f.commit(f.work);
+  const incomplete = f.run();
+  assert.notEqual(incomplete.code, 0, incomplete.output);
+  assert.equal(incomplete.calls, 'codex');
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
+  const answer = { ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: Document it', status: 'covered', evidence: 'guide.md' },
+  ] };
+  const valid = f.run({ env: { ANSWER: JSON.stringify(answer) } });
+  assert.equal(valid.code, 0, valid.output);
+});
+
+test('gate checks each reviewer against the order and waives only partial coverage', (t) => {
+  const f = fixture(t);
+  appendFileSync(join(f.work, 'docs/orders/M1-T1.md'), '- Document it\n');
+  const head = f.commit(f.work);
+  for (const root of [f.base, f.work]) mkdirSync(join(root, 'docs/review'), { recursive: true });
+  const second = { ac: 'AC2: Document it', status: 'covered', evidence: 'guide.md' };
+  function record(tool, entries) {
+    const name = tool === 'codex' ? 'M1-T1-r1.json' : 'M1-T1-claude-r1.json';
+    writeFileSync(join(f.work, 'docs/review', name), JSON.stringify({
+      ...verdict, reviewer: { tool }, head, round: 1, ac_coverage: [...verdict.ac_coverage, ...entries],
+    }));
+  }
+  const gate = () => spawnSync('.review/gate.sh', ['M1-T1', f.work, 'risk'], { cwd: f.base }).status;
+  record('codex', [second]);
+  record('claude', [{ ...second, status: 'partial' }]);
+  assert.equal(gate(), 1);
+  writeFileSync(join(f.base, 'docs/review/M1-T1-owner.md'), 'Waived AC: AC2 "Document it"\n');
+  assert.equal(gate(), 0);
+  for (const invalid of [[], [{ ...second, status: 'missing' }], [{ ...second, status: 'ok' }],
+    [{ ...second, evidence: ' ' }], [second, { ...second, ac: 'AC3: invented' }]]) {
+    record('claude', invalid);
+    assert.equal(gate(), 1, JSON.stringify(invalid));
+  }
+});
+
 test('a single fenced reviewer response is accepted and multiple responses block', (t) => {
   const f = fixture(t, "STATUS_REPO=''\n");
   f.update();
