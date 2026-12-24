@@ -95,6 +95,8 @@ else
 fi
 
 # Keep the original response for diagnostics. Decode exactly one object before writing a record.
+# Tokens are spent even when the verdict is rejected below.
+[[ "$tool" != 9router ]] || grep -E '^usage: ' "$raw.log" || true
 if [[ $rc -ne 0 ]] || ! verdict="$(jq -Rse --arg who "$who" '
   gsub("^\\s+|\\s+$"; "") |
   if startswith("```") then capture("^```(json)?\\r?\\n(?<body>[\\s\\S]+)\\r?\\n```$").body else . end |
@@ -131,6 +133,5 @@ jq --arg tool "$tool" --arg step "$step" --arg model "$model" --arg effort "$eff
 
 blocking="$(jq '[.findings[] | select(.severity=="P0" or .severity=="P1")] | length' "$json")"
 uncovered="$(jq '[.ac_coverage[] | select(.status!="covered")] | length' "$json")"
-[[ "$tool" != 9router ]] || grep -E '^usage: ' "$raw.log" || true
 echo "review: ${md#"$wt"/} (P0+P1=$blocking, AC not covered=$uncovered)"
 [[ "$blocking" -eq 0 && "$uncovered" -eq 0 ]]
