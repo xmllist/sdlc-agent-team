@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const bootstrap = fileURLToPath(new URL('../kit/bootstrap.sh', import.meta.url));
+const row = '| M1-T1 Task | registered | r1 | — |';
+const merged = '| M1-T1 Task | merged | r1 | #17 |';
+const board = (line) => '<!-- status-board:start -->\n' + line + '\n<!-- status-board:end -->\n';
+const order = '# Order M1-T1 — Task\nKind: normal\nBase: main\n\n## AC\n- Ship it\n';
+const verdict = { summary: 'OK', findings: [], ac_coverage: [{ ac: 'AC1: Ship it', status: 'covered', evidence: 'diff' }], not_checked: [] };
+
+function fixture(t, config = '', risk = false) {
+  const root = mkdtempSync(join(tmpdir(), 'kit-local-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const base = join(root, 'base');
+  const work = join(root, 'candidate');
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+  function commit(cwd) {
+    git(cwd, 'add', '-A');
+    git(cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'docs(M1-T1): board');
+    return git(cwd, 'rev-parse', 'HEAD');
+  }
+  git(root, 'init', '-q', '-b', 'main', base);
+  execFileSync(bootstrap, [base]);
+  if (risk) appendFileSync(join(base, '.review/risk-tasks.txt'), '\nM1-T1\n');
+  appendFileSync(join(base, '.review/config.env'), '\nSTATUS_REPO=example/kit\nSTATUS_TEST_FILE=scripts/board.test.mjs\n' + config);
+  writeFileSync(join(base, 'docs/orders/M1-T1.md'), order);
+  writeFileSync(join(base, 'docs/STATUS.md'), board(row));
+  mkdirSync(join(base, 'scripts'));
+  writeFileSync(join(base, 'scripts/board.test.mjs'), [
+    'import { test } from "node:test";',
+    'import { appendFileSync } from "node:fs";',
+    'test("trusted board", () => {',
+    '  appendFileSync(process.env.TRACE, "suite\\n");',
+    '  if (process.env.FAIL_TEST) throw Error("board failed");',
+    '});',
+  ].join('\n'));
+  const oid = commit(base);
+  git(root, 'clone', '-q', base, work);
+  const trace = join(root, 'trace');
+  const pr = { number: 17, title: 'feat(M1-T1): ship', state: 'MERGED', baseRefName: 'main', mergeCommit: { oid } };
+  function stub(name, script) {
+    const path = join(bin, name);
+    writeFileSync(path, '#!/bin/sh\nset -eu\necho ' + name + ' >> "$TRACE"\n' + script);
+    chmodSync(path, 0o755);
+  }
+  stub('gh', 'test "$1 $2 $3" = "pr view 17"\ncase "$*" in *"--repo github.com/example/kit "*) ;; *) exit 1;; esac\ncat "$RESPONSE"\n');
+  stub('codex', 'cat >/dev/null\nwhile [ "$1" != -o ]; do shift; done\nsleep "$DELAY"\necho "$ANSWER" > "$2"\n');
+  stub('claude', 'exit 2\n');
+  function run({ data = pr, env = {} } = {}) {
+    writeFileSync(trace, '');
+    writeFileSync(join(root, 'response'), JSON.stringify(data));
+    const result = spawnSync('.review/pipeline.sh', ['M1-T1', work], {
+      cwd: base, encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, PATH: bin + ':' + process.env.PATH, TRACE: trace, RESPONSE: join(root, 'response'),
+        ANSWER: JSON.stringify(verdict), DELAY: '0', PIPELINE_COMMIT: '0', ...env },
+    });
+    assert.ifError(result.error);
+    return { code: result.status, output: result.stdout + result.stderr, calls: readFileSync(trace, 'utf8').trim() };
+  }
+  function update(content = board(merged)) {
+    writeFileSync(join(work, 'docs/STATUS.md'), content);
+    return commit(work);
+  }
+  return { base, work, pr, run, update, commit };
+}
+
+test('one merged row verifies GitHub and runs only the trusted board suite', (t) => {
+  const f = fixture(t);
+  const head = f.update();
+  const result = f.run();
+  assert.equal(result.code, 0, result.output);
+  assert.equal(result.calls, 'gh\nsuite');
+  assert.match(result.output, /result: pass \(status\)/);
+  assert.ok(result.output.includes(head) && result.output.includes(f.pr.mergeCommit.oid));
+  assert.ok(!existsSync(join(f.work, 'docs/review')));
+});
+
+test('wrong or stale PR evidence blocks before tests and review', (t) => {
+  const f = fixture(t);
+  const candidate = f.update();
+  for (const change of [
+    { number: 18 }, { title: 'feat(M1-T11): wrong task' }, { state: 'OPEN' },
+    { baseRefName: 'other' }, { mergeCommit: { oid: candidate } }, { mergeCommit: null },
+  ]) {
+    const result = f.run({ data: { ...f.pr, ...change } });
+    assert.notEqual(result.code, 0, result.output);
+    assert.equal(result.calls, 'gh');
+  }
+});
+
+test('board test failure and unrelated row edits cannot pass as status', (t) => {
+  const f = fixture(t);
+  f.update();
+  const failed = f.run({ env: { FAIL_TEST: '1' } });
+  assert.notEqual(failed.code, 0, failed.output);
+  assert.equal(failed.calls, 'gh\nsuite');
+  for (const content of [board(merged.replace('r1', 'r2')), board(merged.replace('Task', 'Other')), board(merged) + 'extra\n']) {
+    f.update(content);
+    const result = f.run();
+    assert.notEqual(result.code, 0, result.output);
+    assert.equal(result.calls, '');
+  }
+});
+
+test('mixed and risk changes keep their existing review requirements', (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.work, 'guide.md'), 'Read this\n');
+  f.update();
+  const mixed = f.run();
+  assert.equal(mixed.code, 0, mixed.output);
+  assert.equal(mixed.calls, 'codex');
+  assert.match(mixed.output, /review_ms=\d+/);
+  const risky = fixture(t, '', true);
+  risky.update();
+  const blocked = risky.run();
+  assert.notEqual(blocked.code, 0);
+  assert.match(blocked.output, /INFO tier: risk/);
+  assert.equal(blocked.calls, '');
+});
+
+test('review timeout blocks without recording a verdict', (t) => {
+  const f = fixture(t, "STATUS_REPO=''\nREVIEW_TIMEOUT_SECONDS=1\n");
+  f.update();
+  const result = f.run({ env: { DELAY: '3' } });
+  assert.notEqual(result.code, 0, result.output);
+  assert.match(result.output, /timeout|timed out/i);
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
+});
+
+test('missing regression files are reported together before tests run', (t) => {
+  const f = fixture(t, 'INTENT_REQUIRED=0\nDESIGN_REQUIRED=0\nPLAN_REQUIRED=0\nLINT_CMD=""\nFORMAT_CMD=""\nTYPECHECK_CMD=""\nTEST_CMD=false\n');
+  writeFileSync(join(f.work, 'feature.js'), 'export const n = 1;\n');
+  appendFileSync(join(f.work, 'docs/orders/M1-T1.md'),
+    '\n## AC tests\n- AC1: scripts/board.test.mjs :: trusted board\n\n## Regressions\n- first.test.js\n- second.test.js\n');
+  f.commit(f.work);
+  const result = f.run();
+  assert.notEqual(result.code, 0, result.output);
+  assert.match(result.output, /first\.test\.js/);
+  assert.match(result.output, /second\.test\.js/);
+  assert.equal(result.calls, '');
+});
