@@ -1,6 +1,7 @@
 // This exception to model review is only for one existing row on the committed status board.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { run } from 'node:test';
 
 const [, , task, candidate, base, head, repo, target, suite, orders] = process.argv;
@@ -73,6 +74,7 @@ async function checkStatus() {
   for (const ref of mergedRefs()) verifyPr(ref);
 
   process.chdir(trusted);
+  process.env.STATUS_BOARD_PATH = join(candidate, board);
   const testFile = trusted + suite;
   let passed = 0;
   let failed = false;
@@ -82,7 +84,7 @@ async function checkStatus() {
       failed = true;
     }
     if (type !== 'test:pass') continue;
-    if (data.file === testFile && data.details.type !== 'suite' && data.name !== testFile) passed++;
+    if (data.file && resolve(data.file) === testFile && data.details.type !== 'suite' && data.name !== testFile) passed++;
   }
   requireCheck(!failed && passed > 0, 'board tests failed or incomplete');
   checkIdentity();

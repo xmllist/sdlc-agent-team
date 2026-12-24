@@ -30,6 +30,10 @@ child.once('error', (error) => {
   console.error(error.message);
   process.exitCode = 2;
 });
+child.once('exit', (code) => {
+  // The CLI can exit before its workers. Reap the remaining group at the same boundary.
+  stop(process.exitCode ?? code ?? 2);
+});
 child.once('close', (code) => {
   clearTimeout(timer);
   process.exitCode ??= code ?? 2;

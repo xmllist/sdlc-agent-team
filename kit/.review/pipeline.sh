@@ -34,14 +34,28 @@ say "pipeline $task @ $sha7 ($(date '+%F %H:%M'))"
 stage=preflight
 trap 'timing "$stage"' EXIT
 
-# 1. Preflight.
-if [[ "${SKIP_PREFLIGHT:-0}" != 1 ]]; then
-  pf="$("$KIT_DIR/preflight.sh" "$task" "$wt" 2>&1)" || { say "$pf"; say "stop: preflight failed"; exit 2; }
-fi
+# 1. Bound preflight for a proposed merge update. Progress edits keep content review.
 order="$(order_file "$wt" "$task")"
+[[ -f "$order" ]] || die "order not found: $order"
 base="$(resolve_base "$wt" "$order")"
 kind="$(risk_kind "$task" "$wt" "$base")"
 ui="$(ui_files "$wt" "$base")"
+status_update=0
+preflight=("$KIT_DIR/preflight.sh" "$task" "$wt")
+if [[ "$kind" == tier0 && -n "${STATUS_REPO:-}" && -z "$ui" && "$task" =~ ^M[0-9]+-T[0-9]+(-[A-Za-z0-9]+)?$ ]]; then
+  paths="$(git -C "$wt" diff --no-renames --name-only "$base" "$head")"
+  if [[ "$paths" == docs/STATUS.md ]]; then
+    change="$(git -C "$wt" diff --no-textconv --no-ext-diff -U0 "$base" "$head" -- docs/STATUS.md)"
+    if has '^\+\| [^|]+ +\| merged +\|' "$change"; then
+      status_update=1
+      preflight=(node "$KIT_DIR/bounded.mjs" "$((30000 - $(now_ms) + started))" "${preflight[@]}")
+    fi
+  fi
+fi
+if [[ "${SKIP_PREFLIGHT:-0}" != 1 ]]; then
+  pf="$("${preflight[@]}" 2>&1)" || { say "$pf"; say "stop: preflight failed"; exit 2; }
+fi
+[[ "$(git -C "$wt" rev-parse HEAD)" == "$head" ]] || die "candidate changed during preflight"
 say "base $base head $head, route $kind${ui:+, UI task (owner merges)}"
 timing preflight
 stage=proof
@@ -50,9 +64,8 @@ critic=0; [[ -n "$ui" && "$DESIGN_CRITIC" == 1 && "$kind" != risk ]] && critic=1
 # 2. Proof and proof-check (dispatcher copies).
 log=""
 if [[ "$kind" == tier0 ]]; then
-  git -C "$wt" diff --check "$base" "$head" 2>&1 | tee -a "$summary" || exit 1
-  paths="$(git -C "$wt" diff --no-renames --name-only "$base" "$head")"
-  if [[ -n "${STATUS_REPO:-}" && "$paths" == docs/STATUS.md && -z "$ui" && "$task" =~ ^M[0-9]+-T[0-9]+(-[A-Za-z0-9]+)?$ ]]; then
+  whitespace="$(git -C "$wt" diff --check "$base" "$head" 2>&1)" || { say "$whitespace"; exit 1; }
+  if [[ "$status_update" == 1 ]]; then
     [[ "${SKIP_PREFLIGHT:-0}" == 0 && "$PREFLIGHT_CHECKS" == all && "${PROOF_SCOPE:-related}" == related ]] ||
       { say "status requires full preflight and related scope"; exit 2; }
     [[ -f "$DISPATCHER/$RISK_TASKS_FILE" && -f "$DISPATCHER/$RISK_PATHS_FILE" ]] ||

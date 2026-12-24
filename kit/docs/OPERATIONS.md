@@ -53,9 +53,10 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 Tier 0 skips intent and plan checks. Tiers 1–2 need both (`INTENT_REQUIRED`, `PLAN_REQUIRED`).
 
 Enable the status check on the trusted base by setting `STATUS_REPO` and `STATUS_TEST_FILE`.
-Use the four-column board format in the kit README. A STATUS-only update must change one existing
+Use the four-column board format in the kit README. A STATUS merge update must change one existing
 row to merged. The CLI checks each PR against the task, target and base history and runs the
-board tests from the base. Missing evidence or a total of 30 seconds blocks this path.
+board tests from the base with `STATUS_BOARD_PATH` pointing to the candidate board.
+Missing evidence or a total of 30 seconds blocks this path.
 Risk tasks and paths take precedence. Other document changes get one content review.
 
 Atomic PRs: diff ≤ `MAX_DIFF_LINES` (400, tests excluded) or an owner `Large diff:` line in the order.

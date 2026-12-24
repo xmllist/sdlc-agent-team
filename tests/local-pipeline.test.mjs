@@ -35,9 +35,11 @@ function fixture(t, config = '', risk = false) {
   mkdirSync(join(base, 'scripts'));
   writeFileSync(join(base, 'scripts/board.test.mjs'), [
     'import { test } from "node:test";',
-    'import { appendFileSync } from "node:fs";',
+    'import { appendFileSync, readFileSync } from "node:fs";',
     'test("trusted board", () => {',
     '  appendFileSync(process.env.TRACE, "suite\\n");',
+    '  const board = readFileSync(process.env.STATUS_BOARD_PATH, "utf8");',
+    '  if (!board.includes("merged | r1 | #17")) throw Error("candidate board missing");',
     '  if (process.env.FAIL_TEST) throw Error("board failed");',
     '});',
   ].join('\n'));
@@ -171,4 +173,17 @@ test('an executable status file or a missing trusted suite cannot take the fast 
   const mode = g.run();
   assert.notEqual(mode.code, 0, mode.output);
   assert.equal(mode.calls, '');
+});
+
+test('progress receives one content review and whitespace errors stop before review', (t) => {
+  const f = fixture(t);
+  f.update(board(row.replace('registered', 'in-review') + '  '));
+  const dirty = f.run();
+  assert.notEqual(dirty.code, 0, dirty.output);
+  assert.equal(dirty.calls, '');
+  f.update(board(row.replace('registered', 'in-review')));
+  const progress = f.run();
+  assert.equal(progress.code, 0, progress.output);
+  assert.equal(progress.calls, 'codex');
+  assert.equal(progress.output.match(/gate_ms=/g).length, 1);
 });

@@ -119,10 +119,11 @@ Allowed prior states are `registered`, `in-review` and `review-passed`. Preserve
 review round. To replace an earlier PR number, append it to the title as ` (#12)`. Both PRs
 must verify. Each PR needs an exact task scope such as `feat(M1-T1): search`, a merged state,
 the configured default branch and a merge commit in the base history. Each query gets 9 seconds.
-The base runs the board suite. The whole check must finish in under 30 seconds, including preflight.
+The base runs the trusted suite. Read the proposed board from `process.env.STATUS_BOARD_PATH`
+inside the suite. The whole check must finish in under 30 seconds, including preflight.
 Keep the summary as PR evidence. This route creates no model review record.
 
-Missing evidence or a failed test blocks the update. Mixed changes use the corresponding regular
+Missing evidence or a failed test blocks the update. Progress edits and mixed changes use the regular
 route. Risk, UI and slice work stay outside this check. Leave `STATUS_REPO` empty to keep the
 standard content review. Existing installs need to port the changed files manually because
 `bootstrap.sh` preserves local customizations.
