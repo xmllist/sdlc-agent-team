@@ -25,8 +25,16 @@ tests="$( {
   grep -E "$TEST_FILE_RE" <<<"$changed" || true
   section "$order" "AC tests" | sed -nE 's/^- AC[0-9]+: *([^ ]+) *::.*/\1/p'
   for h in "Migration regressions" "Bootstrap regressions" "Regressions"; do section "$order" "$h" | sed -nE 's/^- +([^ ]+) *$/\1/p'; done
-} | sort -u | while read -r f; do [[ -f "$wt/$f" ]] && echo "$f"; done )"
+} | sort -u )"
 [[ -n "$tests" ]] || die "related selection found no test files; fix the order, do not widen scope"
+missing=0
+while IFS= read -r file; do
+  if [[ ! -f "$wt/$file" ]]; then
+    echo "missing related test: $file" >&2
+    missing=1
+  fi
+done <<<"$tests"
+[[ "$missing" == 0 ]] || die "fix the related test list before running proof"
 
 q() { local out=""; while read -r f; do [[ -n "$f" ]] && out+=" $(printf '%q' "$f")"; done; echo "$out"; }
 cmds=()

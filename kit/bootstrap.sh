@@ -19,9 +19,9 @@ Next:
   1. Edit .review/config.env: test/lint/typecheck commands (JUnit into $REPORT_DIR), TASK_RE, reviewer models.
   2. Edit .review/review-prompt.md: project sentence and severity examples.
   3. Fill .review/risk-tasks.txt and .review/risk-paths.txt.
-  4. Edit docs/OPERATIONS.md (roles, CI, knobs) and REVIEW.md; write docs/PLAN.md with numbered AC
+  4. Edit docs/OPERATIONS.md (roles, local CI, knobs) and REVIEW.md; write docs/PLAN.md with numbered AC
      per task and docs/intent/M1.md (success metric, kill date) with the owner, then
      docs/design/M1.md and docs/design/ui-map.md if there are screens. Set UI_PATHS_RE for your stack.
   5. Commit on main; run the pipeline from a clean checkout at the base:
-       .review/pipeline.sh M1-T1 /abs/path/to/worktree
+       VITEST_MAX_WORKERS=1 PROOF_SCOPE=related .review/pipeline.sh M1-T1 /abs/path/to/worktree
 EOF

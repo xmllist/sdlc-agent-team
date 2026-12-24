@@ -11,6 +11,8 @@ one human owner, built for high-risk domains (money, security, data).
   checker verifies every AC has a passing test and nothing was skipped or deleted.
 - **Locked test oracle**: red AC tests are committed first and a `PreToolUse` hook blocks builders from editing them.
 - **Risk tiers 0/1/2** and atomic PRs (≤ 400 changed lines by default).
+- **Local checks** with phase timings and bounded reviewers. Projects can verify a single STATUS
+  update against the merged pull request and their board tests in under 30 seconds.
 - **Owner** approves only high-risk merges, UI, irreversible actions and business decisions.
 
 Distilled from a real project (Nov–Dec 2026: 150+ PRs, 300+ review rounds)
@@ -36,3 +38,7 @@ For a new project:
 ```
 
 Requirements: git, bash, jq, node ≥ 18, `codex` CLI and/or `claude` CLI for reviewers.
+The optional [STATUS check](kit/README.md#merge-status) uses the GitHub CLI and Node 22+.
+Select a [model for each step](kit/README.md#choose-models-by-step) in `.review/config.env`.
+Direct GLM review uses Python 3.11+. Run the kit regressions locally with
+`node --test tests/local-pipeline.test.mjs` on Node 22+ and Python 3.11+.

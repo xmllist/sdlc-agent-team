@@ -30,6 +30,12 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 
 ## Vai trò
 
+Điều phối đọc model đã chọn bằng `.review/model.sh <step>` trên checkout gốc và truyền model đó
+khi giao việc cho agent ở các bước `plan`, `design`, `test-author`, `build`, `fix`, `release`, `maintain`.
+Pipeline tự chọn model cho `docs-review`, `code-review`, `risk-review`, `second-review` và `ui-review`.
+Xem bảng cấu hình và ví dụ GLM trong [kit/README.md](kit/README.md#choose-models-by-step).
+Proof, xác minh STATUS và gate dùng script. Mỗi reviewer rủi ro phải dùng một hãng khác nhau.
+
 | Vai trò | Mặc định | Ghi chú |
 |---|---|---|
 | Owner | Người | Duyệt merge rủi ro cao, UI, việc không đảo được, quyết định kinh doanh |
@@ -54,13 +60,13 @@ intent milestone (owner: metric thành công, kill date) → chọn task (PLAN) 
 → xác nhận MERGED rồi mới xóa nhánh → cập nhật STATUS → định kỳ scorecard: lỗi lặp → lint rule, lỗi agent → IMPOSSIBLE.md
 ```
 
-1. **Chọn task** theo thứ tự PLAN. Chạy 2–3 task song song, trộn rủi ro cao với thường; nhiều hơn thì máy local quá tải và test hạ tầng flake.
+1. **Tự đăng ký task** trước khi sửa, kể cả tài liệu. Tra PLAN, STATUS, order, nhánh và PR đang mở. Dùng lại mã của cùng công việc. Với việc mới, ghi mã và AC vào PLAN, một dòng `registered` vào STATUS và tạo order. Gộp đăng ký với thay đổi trong cùng PR và cùng commit khi thứ tự plan, test đỏ và khóa oracle cho phép. Chạy 2–3 task song song.
    - **Gate hai tầng.** Task thường gom lát 3–5 (manifest `.review/slices/<id>.txt`): 1 pipeline, 1 review, 1 PR. Task rủi ro giữ gate riêng. Diff lát chạm đường dẫn rủi ro thì tự tách ra.
    - Task sửa chính tooling proof/review không gộp lát: selector fail-closed khi diff chứa nguồn của chính nó.
 2. **Order** theo `references/templates.md#order`. AC chép nguyên văn từ PLAN. `## Files` là ranh giới cứng. `## AC tests` mỗi dòng `- AC<n>: <file test> :: <một phần tên test>`. Task tiền/trạng thái có `## Invariants`: mệnh đề kiểm được ("với mọi X trong snapshot đầy đủ … thì …"), mỗi mệnh đề có test bảng/property.
 3. **Câu hỏi mở**: giao Fable với đủ dữ kiện, phương án, ràng buộc. Ghi vào `## Rulings`. Chỉ lên owner khi Fable còn vướng.
 4. **Builder** nhận brief mở đầu bằng header `Task: <id> | Worktree: <tuyệt đối> | Dispatch: <id>`. Worker từ chối nếu task ID không khớp worktree của mình. Đường dẫn luôn tuyệt đối. Cần file ngoài phạm vi thì dừng và báo.
-5. **Tự soát Known traps + preflight** trước khi gọi reviewer (mỗi vòng reviewer tốn nhiều phút). Preflight chỉ đọc, < 5 giây: worktree sạch, dispatcher sạch đúng base, base là tổ tiên HEAD, commit subject hợp lệ, không còn output cũ, order đủ mục, selector khớp tên test thật.
+5. **Tự soát Known traps** rồi gọi pipeline một lần. Preflight trong pipeline kiểm tra hai checkout sạch, đúng base, thứ tự commit và các mục của order. Đọc tóm tắt trước, chỉ mở log của bước lỗi.
 6. **Proof**: script từ chối worktree bẩn, từ chối khi HEAD đổi trong lúc chạy, ghi máy/runtime/số worker vào log. Rồi `proof-check` (script của checkout điều phối, không của nhánh ứng viên) chống giả kết quả:
    - so base với HEAD: file test bị xóa, thêm `skip`/`only`/`todo`, sửa config runner;
    - đọc report test runner: file test không chạy, test fail hoặc skip;
@@ -83,7 +89,7 @@ intent milestone (owner: metric thành công, kill date) → chọn task (PLAN) 
    - order chia ngân sách theo pha, cộng lại bằng tổng;
    - dừng và trình owner khi 2 vòng liên tiếp median không giảm ≥ 10 %, hoặc profile cho thấy phần còn lại nằm ngoài `## Files`. Lựa chọn: mở order mở rộng phạm vi, đổi ngân sách, hoãn vào TECH-DEBT;
    - không chạy volume lớn trước khi single-unit đạt ổn định 3 lần liên tiếp.
-10. **PR** có bằng chứng trước/sau (ảnh màn hình với UI; test đỏ→xanh và bảng trạng thái với backend), số vòng review, TD đã ghi, việc chưa chạy.
+10. **PR** ghi mã task, SHA base và HEAD, máy và số worker, lệnh, phạm vi, số test, thời gian từng bước và tổng, model, số vòng, P2, TD và phần bị chặn. Ghi bằng chứng trước/sau cho UI hoặc backend. Tái dùng kết quả khi đúng hai SHA, cùng cấu hình và đủ bằng chứng. Xác minh lại khi đầu vào đổi.
 11. **Merge**: retry một lần nếu bị từ chối thoáng qua. Dùng `--match-head-commit <sha đã proof>`. Chỉ dọn nhánh sau khi đã thấy `state == MERGED`, không nối bằng `&&` sau lệnh merge. Builder không bao giờ merge.
 
 ## Vòng artifact 6 giai đoạn
@@ -137,11 +143,16 @@ Khi owner nói dừng, hoặc P0/P1 còn sau trần:
 
 | Tầng | Khi nào | Proof | Reviewer | Merge |
 |---|---|---|---|---|
-| 0 — đảo được | Mọi file đổi khớp `TIER0_PATHS_RE` (docs, copy, comment) | không | 1 model | Điều phối, khi CI xanh |
+| 0 — tài liệu | Mọi tệp khớp `TIER0_PATHS_RE` | `git diff --check` | 1 lượt đọc nội dung | Điều phối khi kiểm tra local đạt |
+| 0 — cập nhật sau merge | Chỉ một dòng STATUS có sẵn của task thường, đã bật xác minh | Diff, PR đã merge, test bảng từ base | Script | Điều phối khi đạt dưới 30 giây |
 | 1 — thường | Còn lại | related | Codex | Điều phối |
 | 2 — một chiều | `risk-tasks.txt` hoặc diff chạm `risk-paths.txt` (auth, tiền, schema/migration, secret, deploy) | related + oracle | Codex + Claude | Owner |
 
 Diff chạm đường dẫn rủi ro luôn nâng lên tầng 2, kể cả khi task không nằm trong danh sách.
+
+**STATUS sau merge.** Xem cách bật trong `kit/README.md`. Chỉ đổi trạng thái và số PR của dòng đúng mã. Khi thay số cũ, giữ số cũ trong ngoặc sau tiêu đề. Kiểm tra PR trên đúng repo, mã trong tiêu đề, nhánh đích và commit merge thuộc lịch sử base. Thiếu bằng chứng, test lỗi hoặc hết giờ thì dừng. Ghi tóm tắt vào PR cập nhật STATUS.
+
+**Giảm chi phí review.** Dùng danh sách test liên quan đã loại trùng gồm test đổi, AC và hồi quy. Báo cùng lúc các đường dẫn thiếu. Cung cấp diff, AC, bất biến, quyết định, checklist của base và phần log cần thiết. Giữ PLAN đầy đủ trong checkout. Khi có adapter đọc PLAN, chỉ rút gọn lúc xác định được đủ AC, bất biến và mô hình đe dọa. Đo byte đầu vào và thời gian riêng cho proof và review.
 
 **PR nhỏ**: preflight chặn diff > `MAX_DIFF_LINES` (mặc định 400 dòng, không tính test và file sinh). Lớn hơn thì tách task, hoặc owner ghi `Large diff: <lý do> (owner <ngày>)` vào order. Diff nhỏ là điều kiện để reviewer và owner đọc thật.
 
@@ -165,7 +176,7 @@ Diff chạm đường dẫn rủi ro luôn nâng lên tầng 2, kể cả khi ta
 
 ## Hạ tầng
 
-- **CI**: không có ngân sách hosted thì runner self-hosted; ghi OS và số worker. Kết quả local không coi là check hosted đã pass. Quota artifact có thể làm đỏ check dù code đúng — ghi rõ trong PR.
+- **CI tại máy**: mặc định chạy pipeline local với `VITEST_MAX_WORKERS=1`. Giữ GitHub Actions tắt, kể cả runner self-hosted. Ghi bằng chứng vào PR trước khi dọn. Dọn đúng worktree, tiến trình và tệp tạm do phiên tạo, kể cả khi lỗi hoặc bị ngắt.
 - **Flake hạ tầng**: chạy riêng suite đó 3 lần để chứng minh rồi giảm worker; không sửa test cho qua.
 - **Input reviewer có giới hạn** (Codex khoảng 1M ký tự): loại bằng chứng sinh tự động khỏi diff, hoặc tách PR.
 - **Commitlint**: scope task có hậu tố (`M8-T4-A`) thường bị từ chối; hoặc mở regex, hoặc quy ước dùng scope cha.

@@ -160,13 +160,13 @@ bash -euo pipefail -c "$proof" >>"$log" 2>&1 || rc=$?
 [[ "$(git rev-parse HEAD)" == "$head" ]] || exit 2                    # HEAD không được đổi
 ```
 
-Reviewer chỉ nhận 20.000 byte cuối của log, qua `iconv -c` để không cắt giữa ký tự UTF-8.
+Reviewer nhận phần đầu, các dòng kết quả và phần cuối log. Giữ toàn bộ log ở máy đến khi ghi bằng chứng.
 
 ## pipeline (một lệnh)
 
 ```bash
 # từ checkout điều phối: HEAD == base, cây sạch; chạy nền
-VITEST_MAX_WORKERS=1 .review/pipeline.sh <Mx-Ty|Mx-Sn> <worktree tuyệt đối> > /tmp/<task>-pipeN.log 2>&1
+VITEST_MAX_WORKERS=1 PROOF_SCOPE=related .review/pipeline.sh "$task" "$worktree"
 ```
 
 Kết quả ở `.review/tmp/proof-<task>-<head7>.{log,check.json,scope.json}`. Pipeline commit hồ sơ `docs/review/<task>-r<N>.{json,md}` (tắt bằng `PIPELINE_COMMIT=0`). Không push main khi pipeline đang chạy. Pipeline bị kill thì xóa `r<N>.json` dở trong worktree ứng viên trước khi chạy lại.
@@ -176,10 +176,12 @@ Kết quả ở `.review/tmp/proof-<task>-<head7>.{log,check.json,scope.json}`. 
 ```markdown
 ## Tóm tắt
 ## AC → bằng chứng (test/file:line)
-## Proof (máy, OS, VITEST_MAX_WORKERS, PROOF_SCOPE, số test pass, số waived)
+## Kiểm tra local (base SHA, HEAD SHA, OS, worker, lệnh, phạm vi, số test đạt và miễn)
+## Thời gian (preflight, proof hoặc STATUS, review, gate, tổng)
+## STATUS sau merge (nếu có, ghi số PR, commit merge, test bảng và kết quả dưới 30 giây)
 ## Review (số vòng, gia hạn owner nếu > 3, model; P2 đã xử lý thế nào; TD-nn nếu chuyển nợ)
 ## Ảnh trước/sau
-## Điểm lệch so với CI hosted / giới hạn còn lại
+## Phần bị chặn, lý do và phần chưa chạy
 ```
 
 ## operations
