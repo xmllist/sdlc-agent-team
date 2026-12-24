@@ -65,7 +65,7 @@ echo "# Finished: $(date -u +%FT%TZ), exit $rc" >>"$log"
 cc=0
 export TEST_FILE_RE RUNNER_CONFIG_RE SKIP_RE
 node "$KIT_DIR/proof-check.mjs" --task "$task" --worktree "$wt" --order "$order" --base "$base" --head "$head" \
-  --reports "$REPORT_DIR" --oracle "$TMP_DIR/oracle-${task}.txt" --owner "$DISPATCHER/$REVIEW_DIR/$task-owner.md" --out "$stem.check.json" || cc=$?
+  --acs "$(numbered_ac "$order" | wc -l | tr -d ' ')" --reports "$REPORT_DIR" --oracle "$TMP_DIR/oracle-${task}.txt" --owner "$DISPATCHER/$REVIEW_DIR/$task-owner.md" --out "$stem.check.json" || cc=$?
 echo "proof log: $log (exit $rc); check: $stem.check.json (exit $cc)"
 [[ $rc -eq 0 && $cc -eq 0 ]] && exit 0
 [[ $cc -eq 2 ]] && exit 2

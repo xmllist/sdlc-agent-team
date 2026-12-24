@@ -103,7 +103,7 @@ Không đưa vào lát: task tiền, task sửa `scripts/*.mjs`/`.sh`/selector p
 
 Waived AC: AC3 "<đoạn chữ trong dòng AC partial>"
 Proof waiver: apps/api/test/int/<file>.int.test.ts
-Proof waiver: AC tests
+Proof waiver: AC2
 
 ## Owner policy decisions (<ngày giờ +07>)
 1. <câu hỏi>: <trả lời nguyên văn>

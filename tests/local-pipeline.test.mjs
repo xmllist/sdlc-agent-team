@@ -159,6 +159,75 @@ test('missing regression files are reported together before tests run', (t) => {
   assert.equal(result.calls, '');
 });
 
+test('preflight and proof independently require a test mapping for every order AC', (t) => {
+  const f = fixture(t, [
+    'INTENT_REQUIRED=0', 'DESIGN_REQUIRED=0', 'PLAN_REQUIRED=0',
+    'LINT_CMD=""', 'FORMAT_CMD=""', 'TYPECHECK_CMD=""',
+    'TEST_CMD=\'env -u NODE_TEST_CONTEXT node --test --test-reporter=junit --test-reporter-destination="$REPORT_DIR/junit.xml"\'',
+  ].join('\n'));
+  const candidate = join(f.work, 'docs/orders/M1-T1.md');
+  appendFileSync(candidate, '- Reject negatives\n\n## AC tests\n- AC1: double.test.mjs :: double positive\n');
+  writeFileSync(join(f.work, 'double.test.mjs'), [
+    'import { test } from "node:test";',
+    'import assert from "node:assert/strict";',
+    'const double = n => n * 2;',
+    'test("double positive", () => assert.equal(double(2), 4));',
+  ].join('\n'));
+  f.commit(f.work);
+  for (const SKIP_PREFLIGHT of ['0', '1']) {
+    const result = f.run({ env: { SKIP_PREFLIGHT } });
+    assert.notEqual(result.code, 0, result.output);
+    assert.match(result.output, SKIP_PREFLIGHT === '0' ? /preflight failed/ : /proof-check: fail 1\/1/);
+    assert.match(result.output, /AC2/);
+    assert.equal(result.calls, '');
+  }
+  appendFileSync(candidate, '- AC3: double.test.mjs :: double positive\n');
+  f.commit(f.work);
+  const extra = f.run();
+  assert.match(extra.output, /AC3/);
+  assert.notEqual(extra.code, 0, extra.output);
+});
+
+test('review rejects incomplete AC coverage before recording a round', (t) => {
+  const f = fixture(t);
+  appendFileSync(join(f.work, 'docs/orders/M1-T1.md'), '- Document it\n');
+  f.commit(f.work);
+  const incomplete = f.run();
+  assert.notEqual(incomplete.code, 0, incomplete.output);
+  assert.equal(incomplete.calls, 'codex');
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
+  const answer = { ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: Document it', status: 'covered', evidence: 'guide.md' },
+  ] };
+  const valid = f.run({ env: { ANSWER: JSON.stringify(answer) } });
+  assert.equal(valid.code, 0, valid.output);
+});
+
+test('gate checks each reviewer against the order and waives only partial coverage', (t) => {
+  const f = fixture(t);
+  appendFileSync(join(f.work, 'docs/orders/M1-T1.md'), '- Document it\n');
+  const head = f.commit(f.work);
+  for (const root of [f.base, f.work]) mkdirSync(join(root, 'docs/review'), { recursive: true });
+  const second = { ac: 'AC2: Document it', status: 'covered', evidence: 'guide.md' };
+  function record(tool, entries) {
+    const name = tool === 'codex' ? 'M1-T1-r1.json' : 'M1-T1-claude-r1.json';
+    writeFileSync(join(f.work, 'docs/review', name), JSON.stringify({
+      ...verdict, reviewer: { tool }, head, round: 1, ac_coverage: [...verdict.ac_coverage, ...entries],
+    }));
+  }
+  const gate = () => spawnSync('.review/gate.sh', ['M1-T1', f.work, 'risk'], { cwd: f.base }).status;
+  record('codex', [second]);
+  record('claude', [{ ...second, status: 'partial' }]);
+  assert.equal(gate(), 1);
+  writeFileSync(join(f.base, 'docs/review/M1-T1-owner.md'), 'Waived AC: AC2 "Document it"\n');
+  assert.equal(gate(), 0);
+  for (const invalid of [[], [{ ...second, status: 'missing' }], [{ ...second, status: 'ok' }],
+    [{ ...second, evidence: ' ' }], [second, { ...second, ac: 'AC3: invented' }]]) {
+    record('claude', invalid);
+    assert.equal(gate(), 1, JSON.stringify(invalid));
+  }
+});
+
 test('a single fenced reviewer response is accepted and multiple responses block', (t) => {
   const f = fixture(t, "STATUS_REPO=''\n");
   f.update();
@@ -267,4 +336,75 @@ test('two independent processes spend the same deadline', () => {
   assert.equal(wait().status, 0);
   const second = wait();
   assert.equal(second.status, 124, second.stderr);
+});
+
+test('only a dispatcher waiver replaces a mapping and unknown AC rows always block', (t) => {
+  const f = fixture(t, [
+    'INTENT_REQUIRED=0', 'DESIGN_REQUIRED=0', 'PLAN_REQUIRED=0',
+    'LINT_CMD=""', 'FORMAT_CMD=""', 'TYPECHECK_CMD=""',
+    'TEST_CMD=\'env -u NODE_TEST_CONTEXT node --test --test-reporter=junit --test-reporter-destination="$REPORT_DIR/junit.xml"\'',
+  ].join('\n'));
+  const candidate = join(f.work, 'docs/orders/M1-T1.md');
+  const owner = 'docs/review/M1-T1-owner.md';
+  const answer = JSON.stringify({ ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: Reject negatives', status: 'covered', evidence: 'double.test.mjs' },
+  ] });
+  function propose(rows) {
+    writeFileSync(candidate, order + '- Reject negatives\n' + (rows && '\n## AC tests\n' + rows));
+    writeFileSync(join(f.work, 'double.test.mjs'), 'import { test } from "node:test";\ntest("double positive", () => {});\n');
+    f.commit(f.work);
+  }
+  const check = (code, found) => {
+    for (const SKIP_PREFLIGHT of ['0', '1']) {
+      const result = f.run({ env: { SKIP_PREFLIGHT, ANSWER: answer } });
+      execFileSync('git', ['-C', f.work, 'clean', '-fdq', 'docs/review']);
+      assert.equal(result.code === 0, code === 0, result.output);
+      assert.match(result.output, found[SKIP_PREFLIGHT]);
+    }
+  };
+  const mapped = '- AC1: double.test.mjs :: double positive\n';
+  mkdirSync(join(f.work, 'docs/review'), { recursive: true });
+  writeFileSync(join(f.work, owner), 'Proof waiver: AC2\n');
+  propose(mapped);
+  check(1, [/row for: AC2/, /ac-unmapped/]);
+
+  mkdirSync(join(f.base, 'docs/review'), { recursive: true });
+  writeFileSync(join(f.base, owner), 'Proof waiver: AC1\t\nProof waiver: AC2\t\nProof waiver: AC3\n');
+  f.commit(f.base);
+  execFileSync('git', ['-C', f.work, 'fetch', '-q', 'origin']);
+  execFileSync('git', ['-C', f.work, 'reset', '-q', '--hard', 'origin/main']);
+  propose(mapped);
+  check(0, [/result: pass/, /result: pass/]);
+  propose('');
+  check(0, [/result: pass/, /result: pass/]);
+  propose(mapped + mapped.replace('AC1', 'AC3'));
+  check(1, [/not in the order: AC3/, /ac-unknown/]);
+});
+
+test('GLM reads its rules from the dispatcher commit and the summary shows provider usage', (t) => {
+  const f = fixture(t);
+  const head = execFileSync('git', ['-C', f.base, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  f.update(board(row.replace('registered', 'in-review')));
+  f.stub('python3', [
+    'cat >/dev/null', 'test "$(git -C "$7" rev-parse --show-toplevel)" = "$(git -C "$ROOT" rev-parse --show-toplevel)"',
+    'test "$8" = "$COMMIT"', 'test "$9" = M1-T1',
+    'echo "usage: prompt_tokens=12 completion_tokens=3 total_tokens=15" >&2', 'echo "$ANSWER"', '',
+  ].join('\n'));
+  const env = { DOCS_REVIEW_MODEL: 'glm/glm-5.3', REVIEW_TRANSPORT: '9router', ROOT: f.base, COMMIT: head };
+  const result = f.run({ env });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /^primary usage: prompt_tokens=12 completion_tokens=3 total_tokens=15$/m);
+});
+
+test('a verdict with an extra AC is not recorded and its provider usage is still reported', (t) => {
+  const f = fixture(t);
+  f.update(board(row.replace('registered', 'in-review')));
+  f.stub('python3', 'cat >/dev/null\necho "usage: prompt_tokens=12 completion_tokens=3 total_tokens=15" >&2\necho "$ANSWER"\n');
+  const answer = { ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: invented', status: 'covered', evidence: 'diff' },
+  ] };
+  const result = f.run({ env: { DOCS_REVIEW_MODEL: 'glm/glm-5.3', REVIEW_TRANSPORT: '9router', ANSWER: JSON.stringify(answer) } });
+  assert.equal(result.code, 2, result.output);
+  assert.match(result.output, /^primary usage: prompt_tokens=12 completion_tokens=3 total_tokens=15$/m);
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
 });
