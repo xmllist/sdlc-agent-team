@@ -337,3 +337,60 @@ test('two independent processes spend the same deadline', () => {
   const second = wait();
   assert.equal(second.status, 124, second.stderr);
 });
+
+test('only a dispatcher waiver replaces a mapping and unknown AC rows always block', (t) => {
+  const f = fixture(t, [
+    'INTENT_REQUIRED=0', 'DESIGN_REQUIRED=0', 'PLAN_REQUIRED=0',
+    'LINT_CMD=""', 'FORMAT_CMD=""', 'TYPECHECK_CMD=""',
+    'TEST_CMD=\'env -u NODE_TEST_CONTEXT node --test --test-reporter=junit --test-reporter-destination="$REPORT_DIR/junit.xml"\'',
+  ].join('\n'));
+  const candidate = join(f.work, 'docs/orders/M1-T1.md');
+  const owner = 'docs/review/M1-T1-owner.md';
+  const answer = JSON.stringify({ ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: Reject negatives', status: 'covered', evidence: 'double.test.mjs' },
+  ] });
+  function propose(rows) {
+    writeFileSync(candidate, order + '- Reject negatives\n' + (rows && '\n## AC tests\n' + rows));
+    writeFileSync(join(f.work, 'double.test.mjs'), 'import { test } from "node:test";\ntest("double positive", () => {});\n');
+    f.commit(f.work);
+  }
+  const check = (code, found) => {
+    for (const SKIP_PREFLIGHT of ['0', '1']) {
+      const result = f.run({ env: { SKIP_PREFLIGHT, ANSWER: answer } });
+      assert.equal(result.code === 0, code === 0, result.output);
+      assert.match(result.output, found[SKIP_PREFLIGHT]);
+    }
+  };
+  const mapped = '- AC1: double.test.mjs :: double positive\n';
+  mkdirSync(join(f.work, 'docs/review'), { recursive: true });
+  writeFileSync(join(f.work, owner), 'Proof waiver: AC2\n');
+  propose(mapped);
+  check(1, [/row for: AC2/, /ac-unmapped/]);
+
+  mkdirSync(join(f.base, 'docs/review'), { recursive: true });
+  writeFileSync(join(f.base, owner), 'Proof waiver: AC1\t\nProof waiver: AC2\t\nProof waiver: AC3\n');
+  f.commit(f.base);
+  execFileSync('git', ['-C', f.work, 'fetch', '-q', 'origin']);
+  execFileSync('git', ['-C', f.work, 'reset', '-q', '--hard', 'origin/main']);
+  propose(mapped);
+  check(0, [/result: pass/, /result: pass/]);
+  propose('');
+  check(0, [/result: pass/, /result: pass/]);
+  propose(mapped + mapped.replace('AC1', 'AC3'));
+  check(1, [/not in the order: AC3/, /ac-unknown/]);
+});
+
+test('GLM reads its rules from the dispatcher commit and the summary shows provider usage', (t) => {
+  const f = fixture(t);
+  const head = execFileSync('git', ['-C', f.base, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  f.update(board(row.replace('registered', 'in-review')));
+  f.stub('python3', [
+    'cat >/dev/null', 'test "$(git -C "$7" rev-parse --show-toplevel)" = "$(git -C "$ROOT" rev-parse --show-toplevel)"',
+    'test "$8" = "$COMMIT"', 'test "$9" = M1-T1',
+    'echo "usage: prompt_tokens=12 completion_tokens=3 total_tokens=15" >&2', 'echo "$ANSWER"', '',
+  ].join('\n'));
+  const env = { DOCS_REVIEW_MODEL: 'glm/glm-5.3', REVIEW_TRANSPORT: '9router', ROOT: f.base, COMMIT: head };
+  const result = f.run({ env });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /^primary usage: prompt_tokens=12 completion_tokens=3 total_tokens=15$/m);
+});
