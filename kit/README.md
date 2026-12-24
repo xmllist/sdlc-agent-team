@@ -90,6 +90,9 @@ REVIEW_TRANSPORT=9router DOCS_REVIEW_MODEL=glm/glm-5.3 \
 ```
 
 The adapter sends one request with the diff, task context, available policy files and proof digest.
+Task context comes from the base commit. `docs/PLAN.md` is cut to its invariants, threat model and
+the lines about the task; a PLAN without those headings is sent whole. The summary prints
+`primary usage:` with the provider's token counts, or says that the provider returned none.
 It requests a direct JSON response, checks the returned model, completion status, schema and ACs,
 and has a 120 second budget. The default CLI transport uses 45 seconds for docs, 120 for code
 and UI critique, and 300 for risk and second review. Each review step accepts its own
@@ -125,6 +128,11 @@ Exit codes everywhere: 0 pass, 1 blocked, 2 could not run.
 Run CI locally. Put the base and HEAD, command, selected tests, time per phase, total time and any
 blockers from the summary in the PR. Related proof combines changed tests, mapped AC tests and
 listed regressions once. It reports missing regression paths together before starting the runner.
+
+Every `AC<n>` in the order needs a mapped test under `## AC tests` and a rating in the verdict.
+Preflight and proof-check stop on an unmapped or unknown AC, and the review step rejects a verdict
+that omits or adds one. The owner can waive a mapping with `Proof waiver: AC<n>` in
+`docs/review/<task>-owner.md` on the dispatcher.
 
 ## Merge status
 

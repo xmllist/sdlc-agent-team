@@ -136,6 +136,8 @@ for name in $new; do
     "; AC " + ([.ac_coverage[].status] | group_by(.) | map("\(.[0])=\(length)") | join(" "))' "$wt/$REVIEW_DIR/$name" | tee -a "$summary"
   jq -r '.findings[] | select(.severity != "nit") | "  [\(.severity)] \(.file):\(.line) \(.title)"' "$wt/$REVIEW_DIR/$name" | tee -a "$summary"
 done
+usage="$(grep -E '^usage: ' "$TMP_DIR/pipeline-${task}-codex.out" || true)"
+[[ -n "$usage" ]] && say "primary $usage"
 [[ $cx -gt 1 ]] && say "primary could not run: $(tail -1 "$TMP_DIR/pipeline-${task}-codex.out")"
 [[ $fx -gt 1 ]] && say "secondary could not run: $(tail -1 "$TMP_DIR/pipeline-${task}-claude.out")"
 [[ $cx -gt 1 || $fx -gt 1 ]] && exit 2

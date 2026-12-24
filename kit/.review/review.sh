@@ -75,7 +75,7 @@ if [[ "$transport" == 9router ]]; then
   endpoint=http://127.0.0.1:20128/v1
   printf '%s\n<diff>\n%s\n</diff>\n' "$prompt" "$diff" |
     "${bounded[@]}" python3 -I "$KIT_DIR/router-review.py" "$model" "${REVIEW_CODEX_HOME:-$HOME/.codex-review}" \
-      "$limit" "$(numbered_ac "$order" | wc -l)" "$wt" "$head" >"$raw" 2>"$raw.log" || rc=$?
+      "$limit" "$(numbered_ac "$order" | wc -l)" "$wt" "$base" "$task" >"$raw" 2>"$raw.log" || rc=$?
 elif [[ "$who" == codex ]]; then
   pin=(-m "$model" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
@@ -102,11 +102,11 @@ if [[ $rc -ne 0 ]] || ! verdict="$(jq -Rse --arg who "$who" '
   select(type == "object" and (.findings | type == "array") and
     (.ac_coverage | type == "array" and length > 0) and
     (.not_checked | type == "array") and (.summary | type == "string"))
-' "$raw" 2>/dev/null)"; then
+' "$raw" 2>/dev/null)" || ! valid_coverage "$order" <<<"$verdict"; then
   details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
   { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
   [[ "$rc" != 124 ]] || die "$tool ($model) timed out after ${limit}s; details: $details"
-  die "$tool ($model) returned no structured verdict; details: $details"
+  die "$tool ($model) returned no structured verdict covering every AC; details: $details"
 fi
 
 jq --arg tool "$tool" --arg step "$step" --arg model "$model" --arg effort "$effort" --arg endpoint "$endpoint" \
@@ -131,5 +131,6 @@ jq --arg tool "$tool" --arg step "$step" --arg model "$model" --arg effort "$eff
 
 blocking="$(jq '[.findings[] | select(.severity=="P0" or .severity=="P1")] | length' "$json")"
 uncovered="$(jq '[.ac_coverage[] | select(.status!="covered")] | length' "$json")"
+[[ "$tool" != 9router ]] || grep -E '^usage: ' "$raw.log" || true
 echo "review: ${md#"$wt"/} (P0+P1=$blocking, AC not covered=$uncovered)"
 [[ "$blocking" -eq 0 && "$uncovered" -eq 0 ]]

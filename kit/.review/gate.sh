@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate on the review records for one HEAD. Uses the dispatcher's owner file only.
 #   block: any P0/P1 in any record for this HEAD; any AC "missing"; any AC "partial" not waived;
+#          a record that omits an AC of the order or rates an unknown one;
 #          a required reviewer without a record for this HEAD; round above ROUND_CAP without an
 #          owner extension line "R<n> extended by owner" in the order.
 # Usage: .review/gate.sh <task> <worktree> <normal|risk>     Exit 0 = pass, 1 = blocked, 2 = could not run.
@@ -27,6 +28,7 @@ has "$primary" || reasons+=("no $primary record for HEAD ${head:0:7}")
 for f in "${records[@]:-}"; do
   [[ -z "$f" ]] && continue
   name="$(basename "$f")"
+  valid_coverage "$order" <"$f" || reasons+=("$name: AC coverage does not match the order")
   p01="$(jq '[.findings[] | select(.severity=="P0" or .severity=="P1")] | length' "$f")"
   [[ "$p01" -gt 0 ]] && reasons+=("$name: $p01 P0/P1")
   while IFS=$'\t' read -r ac status; do

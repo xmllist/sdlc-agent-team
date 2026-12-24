@@ -42,6 +42,17 @@ numbered_ac() {
   section "$1" AC | grep -E '^- ' | sed -E 's/^- (AC[0-9]+: *)?//' | awk '{ printf "AC%d: %s\n", NR, $0 }'
 }
 
+# valid_coverage <order>: 0 when the verdict on stdin rates every AC of the order, and no other number,
+# with a known status and evidence. A reviewer that omits an AC has not reviewed the task.
+valid_coverage() {
+  jq -e --argjson n "$(numbered_ac "$1" | wc -l)" '
+    $n > 0 and (.ac_coverage | type == "array") and
+    all(.ac_coverage[]; (.ac | type == "string" and test("^AC[1-9][0-9]*:")) and
+      (.status | IN("covered", "partial", "missing")) and (.evidence | type == "string" and test("\\S"))) and
+    ([.ac_coverage[].ac | capture("^AC(?<n>[0-9]+)").n | tonumber] | unique) == [range(1; $n + 1)]
+  ' >/dev/null 2>&1
+}
+
 # risk_kind <task> <worktree> <base-sha> -> tier0 | normal | risk
 #   risk   (tier 2, one-way doors): listed in risk-tasks.txt or the diff touches risk-paths.txt
 #   tier0  (reversible): every changed path matches TIER0_PATHS_RE
