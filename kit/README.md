@@ -90,8 +90,8 @@ REVIEW_TRANSPORT=9router DOCS_REVIEW_MODEL=glm/glm-5.3 \
 ```
 
 The adapter sends one request with the diff, task context, available policy files and proof digest.
-Task context comes from the base commit. `docs/PLAN.md` is cut to its invariants, threat model and
-the lines about the task; a PLAN without those headings is sent whole. The summary prints
+Policy files come from the dispatcher commit. `docs/PLAN.md` is cut to its invariants, threat model
+and the blocks about the task; a PLAN without those headings is sent whole. The summary prints
 `primary usage:` with the provider's token counts, or says that the provider returned none.
 It requests a direct JSON response, checks the returned model, completion status, schema and ACs,
 and has a 120 second budget. The default CLI transport uses 45 seconds for docs, 120 for code
@@ -132,7 +132,7 @@ listed regressions once. It reports missing regression paths together before sta
 Every `AC<n>` in the order needs a mapped test under `## AC tests` and a rating in the verdict.
 Preflight and proof-check stop on an unmapped or unknown AC, and the review step rejects a verdict
 that omits or adds one. The owner can waive a mapping with `Proof waiver: AC<n>` in
-`docs/review/<task>-owner.md` on the dispatcher.
+`docs/review/<task>-owner.md` on the dispatcher, but not a row for an AC outside the order.
 
 ## Merge status
 

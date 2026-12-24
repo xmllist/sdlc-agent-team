@@ -75,7 +75,7 @@ if [[ "$transport" == 9router ]]; then
   endpoint=http://127.0.0.1:20128/v1
   printf '%s\n<diff>\n%s\n</diff>\n' "$prompt" "$diff" |
     "${bounded[@]}" python3 -I "$KIT_DIR/router-review.py" "$model" "${REVIEW_CODEX_HOME:-$HOME/.codex-review}" \
-      "$limit" "$(numbered_ac "$order" | wc -l)" "$wt" "$base" "$task" >"$raw" 2>"$raw.log" || rc=$?
+      "$limit" "$(numbered_ac "$order" | wc -l)" "$DISPATCHER" "$(git -C "$DISPATCHER" rev-parse HEAD)" "$task" >"$raw" 2>"$raw.log" || rc=$?
 elif [[ "$who" == codex ]]; then
   pin=(-m "$model" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")

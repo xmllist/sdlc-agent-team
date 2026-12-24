@@ -3,7 +3,7 @@
 //   - diff base...HEAD: deleted test files, added skip/only/todo, changed runner config
 //   - JUnit reports: failed or skipped tests, selected test files that produced no results
 //   - order "## AC tests": every AC of the order (--acs, count) has a row, and a passing
-//     test whose name contains the row text; a row for an unknown AC is a violation
+//     test whose name contains the row text; a row for an unknown AC is a violation no waiver covers
 // Owner waivers come only from the dispatcher's <task>-owner.md: "Proof waiver: <file|ACn>".
 // Exit 0 = pass, 1 = violations, 2 = could not run.
 import { execFileSync } from 'node:child_process';
@@ -64,7 +64,6 @@ for (const c of cases) {
 const order = readFileSync(args.order, 'utf8');
 const acSection = (order.split(/^## AC tests\s*$/m)[1] || '').split(/^## /m)[0];
 const rows = [...acSection.matchAll(/^- (AC\d+): *(\S+) *:: *(.+?)\s*$/gm)].map((m) => ({ ac: m[1], file: m[2], name: m[3] }));
-if (rows.length === 0) add('ac-tests-missing', 'order', 'order has no "## AC tests" rows');
 const expected = Array.from({ length: Number(args.acs) }, (_, i) => `AC${i + 1}`);
 if (expected.length === 0) add('ac-missing', 'order', 'order has no "## AC" list');
 for (const { ac } of rows) if (!expected.includes(ac)) add('ac-unknown', ac, `${ac} is not in the order`);
@@ -88,8 +87,9 @@ if (args.oracle && existsSync(args.oracle)) {
 // Owner waivers (dispatcher copy only).
 const waivers = existsSync(args.owner)
   ? [...readFileSync(args.owner, 'utf8').matchAll(/^Proof waiver: *(.+?)\s*$/gm)].map((m) => m[1]) : [];
-const waived = violations.filter((v) => waivers.includes(v.key));
-const open = violations.filter((v) => !waivers.includes(v.key));
+const waivable = (v) => v.rule !== 'ac-unknown' && waivers.includes(v.key);
+const waived = violations.filter(waivable);
+const open = violations.filter((v) => !waivable(v));
 const result = {
   task: args.task, head: args.head, base: args.base,
   verdict: open.length ? 'fail' : 'pass',

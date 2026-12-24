@@ -151,9 +151,10 @@ if [[ "$tier" != tier0 ]]; then
     fi
   done < <(section "$order" "AC tests" | grep -E '^- AC[0-9]+:')
   # Same rule as proof-check: every AC needs a row or the owner's "Proof waiver: ACn" on the dispatcher.
+  # A row for an AC that is not in the order cannot be waived.
   known="$(numbered_ac "$order" | cut -d: -f1 | sort)"
   mapped="$(section "$order" "AC tests" | sed -nE 's/^- (AC[0-9]+): *[^ ]+ *:: *[^ ].*/\1/p' | sort -u)"
-  waived="$(sed -nE 's/^Proof waiver: *(AC[0-9]+) *$/\1/p' "$DISPATCHER/$REVIEW_DIR/$task-owner.md" 2>/dev/null || true)"
+  waived="$(sed -nE 's/^Proof waiver: *(AC[0-9]+)[[:space:]]*$/\1/p' "$DISPATCHER/$REVIEW_DIR/$task-owner.md" 2>/dev/null || true)"
   unmapped="$(comm -23 <(printf '%s\n' "$known") <(printf '%s\n' "$mapped" "$waived" | sort -u) | paste -sd' ' -)"
   unknown="$(comm -13 <(printf '%s\n' "$known") <(printf '%s\n' "$mapped") | paste -sd' ' -)"
   [[ -z "$unmapped" ]] && ok "every AC has an AC tests row" || bad "no '## AC tests' row for: $unmapped"

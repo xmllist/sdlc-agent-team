@@ -357,6 +357,7 @@ test('only a dispatcher waiver replaces a mapping and unknown AC rows always blo
   const check = (code, found) => {
     for (const SKIP_PREFLIGHT of ['0', '1']) {
       const result = f.run({ env: { SKIP_PREFLIGHT, ANSWER: answer } });
+      execFileSync('git', ['-C', f.work, 'clean', '-fdq', 'docs/review']);
       assert.equal(result.code === 0, code === 0, result.output);
       assert.match(result.output, found[SKIP_PREFLIGHT]);
     }

@@ -43,7 +43,8 @@ numbered_ac() {
 }
 
 # valid_coverage <order>: 0 when the verdict on stdin rates every AC of the order, and no other number,
-# with a known status and evidence. A reviewer that omits an AC has not reviewed the task.
+# with a known status and evidence. A reviewer that omits an AC has not reviewed the task. One AC may
+# have several entries: the gate needs every one of them covered, so a repeat cannot hide a gap.
 valid_coverage() {
   jq -e --argjson n "$(numbered_ac "$1" | wc -l)" '
     $n > 0 and (.ac_coverage | type == "array") and
