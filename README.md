@@ -39,4 +39,6 @@ For a new project:
 
 Requirements: git, bash, jq, node ≥ 18, `codex` CLI and/or `claude` CLI for reviewers.
 The optional [STATUS check](kit/README.md#merge-status) uses the GitHub CLI and Node 22+.
-Run the kit regressions locally with `node --test tests/local-pipeline.test.mjs` on Node 22+.
+Select a [model for each step](kit/README.md#choose-models-by-step) in `.review/config.env`.
+Direct GLM review uses Python 3.11+. Run the kit regressions locally with
+`node --test tests/local-pipeline.test.mjs` on Node 22+ and Python 3.11+.

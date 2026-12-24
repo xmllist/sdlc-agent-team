@@ -2,7 +2,10 @@
 import { spawn } from 'node:child_process';
 
 const [, , budget, command, ...args] = process.argv;
-const ms = Number(budget);
+// Shell routing starts the clock before Git. Include wrapper startup in that budget.
+const ms = budget?.startsWith('--deadline=')
+  ? Number(budget.slice('--deadline='.length)) - Number(process.hrtime.bigint() / 1000000n)
+  : Number(budget);
 if (!Number.isSafeInteger(ms) || ms <= 0 || ms > 2147483647) {
   console.error('Invalid or exhausted time budget');
   process.exit(2);

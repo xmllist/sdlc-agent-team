@@ -13,7 +13,7 @@ const board = (line) => '<!-- status-board:start -->\n' + line + '\n<!-- status-
 const order = '# Order M1-T1 — Task\nKind: normal\nBase: main\n\n## AC\n- Ship it\n';
 const verdict = { summary: 'OK', findings: [], ac_coverage: [{ ac: 'AC1: Ship it', status: 'covered', evidence: 'diff' }], not_checked: [] };
 
-function fixture(t, config = '', risk = false) {
+function fixture(t, config = '', risk = false, slowGit = false) {
   const root = mkdtempSync(join(tmpdir(), 'kit-local-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const base = join(root, 'base');
@@ -28,6 +28,16 @@ function fixture(t, config = '', risk = false) {
   }
   git(root, 'init', '-q', '-b', 'main', base);
   execFileSync(bootstrap, [base]);
+  if (slowGit) {
+    const pipeline = join(base, '.review/pipeline.sh');
+    writeFileSync(pipeline, readFileSync(pipeline, 'utf8').replace('status_budget_ms=30000', 'status_budget_ms=4000'));
+    const gitPath = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), [
+      '#!/bin/sh',
+      'case "$*" in *"$STALL"*) echo stalled >> "$TRACE"; sleep 9;; esac',
+      'exec "' + gitPath + '" "$@"',
+    ].join('\n'), { mode: 0o755 });
+  }
   if (risk) appendFileSync(join(base, '.review/risk-tasks.txt'), '\nM1-T1\n');
   appendFileSync(join(base, '.review/config.env'), '\nSTATUS_REPO=example/kit\nSTATUS_TEST_FILE=scripts/board.test.mjs\n' + config);
   writeFileSync(join(base, 'docs/orders/M1-T1.md'), order);
@@ -70,7 +80,7 @@ function fixture(t, config = '', risk = false) {
     writeFileSync(join(work, 'docs/STATUS.md'), content);
     return commit(work);
   }
-  return { base, work, pr, run, update, commit };
+  return { base, work, pr, run, update, commit, stub };
 }
 
 test('one merged row verifies GitHub and runs only the trusted board suite', (t) => {
@@ -186,4 +196,60 @@ test('progress receives one content review and whitespace errors stop before rev
   assert.equal(progress.code, 0, progress.output);
   assert.equal(progress.calls, 'codex');
   assert.equal(progress.output.match(/gate_ms=/g).length, 1);
+});
+
+test('STATUS stops slow routing and whitespace checks within the shared deadline', (t) => {
+  const f = fixture(t, '', false, true);
+  f.update();
+  for (const STALL of ['diff --no-renames --name-only', 'diff --check']) {
+    const start = performance.now();
+    const result = f.run({ env: { STALL } });
+    assert.notEqual(result.code, 0, result.output);
+    assert.equal(result.calls, 'stalled', result.output);
+    assert.match(result.output, /timed out/);
+    assert.ok(performance.now() - start < 7500);
+  }
+});
+
+test('the user can select a model per step and verify the reviewer actually invoked', (t) => {
+  const f = fixture(t, 'BUILD_MODEL=builder-a\nDESIGN_MODEL=architect-b\n');
+  const select = (step) => execFileSync('.review/model.sh', [step], { cwd: f.base, encoding: 'utf8' }).trim();
+  assert.equal(select('build'), 'builder-a');
+  assert.equal(select('design'), 'architect-b');
+  f.stub('codex', 'cat >/dev/null\nwhile [ "$1" != -m ]; do shift; done\ntest "$2" = docs-reviewer\nwhile [ "$1" != -o ]; do shift; done\necho "$ANSWER" > "$2"\n');
+  f.update(board(row.replace('registered', 'in-review')));
+  const result = f.run({ env: { DOCS_REVIEW_MODEL: 'docs-reviewer', CODEX_MODEL: 'other' } });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /\[docs-reviewer\]/);
+});
+
+test('GLM requests use the pinned docs model and configured transport', (t) => {
+  const f = fixture(t);
+  f.update(board(row.replace('registered', 'in-review')));
+  f.stub('python3', 'cat >/dev/null\ntest "$3" = glm/glm-5.3-flash\ntest "$5" = 90\necho "$ANSWER"\n');
+  const env = { DOCS_REVIEW_MODEL: 'glm/glm-5.3-flash', REVIEW_TRANSPORT: '9router', DOCS_REVIEW_TIMEOUT_SECONDS: '90' };
+  const result = f.run({ env });
+  assert.equal(result.code, 0, result.output);
+  assert.equal(result.calls, 'python3');
+  assert.match(result.output, /glm\/glm-5.3-flash/);
+});
+
+test('the router blocks a model substitution, a truncated response and missing ACs', () => {
+  const adapter = fileURLToPath(new URL('../kit/.review/router-review.py', import.meta.url));
+  execFileSync('python3', ['-I', '-B', '-c', `
+import json, pathlib, runpy, sys
+module = runpy.run_path(sys.argv[1])
+schema = json.loads(pathlib.Path(sys.argv[1]).with_name('verdict.schema.json').read_text())
+answer = sys.argv[2]
+def check(model, finish, count):
+    response = dict(model=model, choices=[dict(finish_reason=finish, message=dict(content=answer))])
+    return module['verdict'](response, 'glm/glm-5.3', count, schema)
+assert check('glm-5.3', 'stop', 1)['summary'] == 'OK'
+for args in [('other', 'stop', 1), ('glm-5.3', 'length', 1), ('glm-5.3', 'stop', 2)]:
+    try:
+        check(*args)
+    except ValueError:
+        continue
+    raise AssertionError(args)
+`, adapter, JSON.stringify(verdict)]);
 });

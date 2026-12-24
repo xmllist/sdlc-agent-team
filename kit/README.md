@@ -58,11 +58,41 @@ arguments and write JUnit XML into `$REPORT_DIR`. Examples:
 | pytest | `pytest -p no:cacheprovider --junitxml="$REPORT_DIR/junit.xml"` |
 | Go | `gotestsum --junitfile "$REPORT_DIR/junit.xml" --` (pass packages, adapt selection) |
 
-Use reviewer pins compatible with your provider. For a local router that serves GLM, set
-`CODEX_MODEL=glm/glm-5.3-flash`, `CODEX_PROVIDER` and `CODEX_ENDPOINT` and use a provider-only
-`REVIEW_CODEX_HOME`. Keep credentials outside the repository. Each reviewer gets 45 seconds
-for Tier 0, 120 for normal and 300 for risk work. `REVIEW_TIMEOUT_SECONDS` overrides these limits.
-A timeout stops the review and records diagnostics. The next run needs a fresh verdict.
+## Choose models by step
+
+Set pins in the dispatcher's `.review/config.env` or pass them as environment variables for one
+run. Use `.review/model.sh build` to print the effective model for the builder. The coordinator
+passes each resolved model to the agent launcher. The pipeline launches the review steps directly.
+
+| Step | Setting | Default |
+|---|---|---|
+| `plan`, `design` | `PLAN_MODEL`, `DESIGN_MODEL` | `CODEX_MODEL` |
+| `test-author`, `build`, `fix` | `TEST_AUTHOR_MODEL`, `BUILD_MODEL`, `FIX_MODEL` | `CODEX_MODEL` |
+| `docs-review`, `code-review`, `risk-review` | `DOCS_REVIEW_MODEL`, `CODE_REVIEW_MODEL`, `RISK_REVIEW_MODEL` | `CODEX_MODEL` |
+| `second-review`, `ui-review` | `SECOND_REVIEW_MODEL`, `UI_REVIEW_MODEL` | `CLAUDE_REVIEW_MODEL` |
+| `release`, `maintain` | `RELEASE_MODEL`, `MAINTAIN_MODEL` | `CODEX_MODEL` |
+
+Use distinct providers for risk reviews. The second reviewer and UI critic run through Claude
+CLI. Proof, STATUS verification and gate decisions run as scripts. The release and maintenance
+pins cover the agents writing release notes and diagnosing incidents.
+
+For direct GLM review, use Python 3.11+ and the `9router` provider in
+`${REVIEW_CODEX_HOME:-~/.codex-review}/config.toml`. It must have `base_url` set to
+`http://127.0.0.1:20128/v1` and a local `experimental_bearer_token`. Keep secrets outside Git.
+
+```bash
+REVIEW_TRANSPORT=9router DOCS_REVIEW_MODEL=glm/glm-5.3-flash \
+  CODE_REVIEW_MODEL=glm/glm-5.3 RISK_REVIEW_MODEL=glm/glm-5.3 \
+  DOCS_REVIEW_TIMEOUT_SECONDS=90 CODE_REVIEW_TIMEOUT_SECONDS=120 \
+  .review/pipeline.sh M1-T1 /abs/path/to/worktree
+```
+
+The adapter sends one request with the diff, task context, available policy files and proof digest.
+It requests a direct JSON response, checks the returned model, completion status, schema and ACs,
+and has a 120 second budget. The default CLI transport uses 45 seconds for docs, 120 for code
+and UI critique, and 300 for risk and second review. Each review step accepts its own
+`*_TIMEOUT_SECONDS` in place of `*_MODEL`. Step overrides take precedence over
+`REVIEW_TIMEOUT_SECONDS`, then transport defaults. Timeout blocks the run and writes diagnostics.
 
 ## Run
 
@@ -119,9 +149,27 @@ Allowed prior states are `registered`, `in-review` and `review-passed`. Preserve
 review round. To replace an earlier PR number, append it to the title as ` (#12)`. Both PRs
 must verify. Each PR needs an exact task scope such as `feat(M1-T1): search`, a merged state,
 the configured default branch and a merge commit in the base history. Each query gets 9 seconds.
-The base runs the trusted suite. Read the proposed board from `process.env.STATUS_BOARD_PATH`
-inside the suite. The whole check must finish in under 30 seconds, including preflight.
+The whole check must finish in under 30 seconds, including preflight.
 Keep the summary as PR evidence. This route creates no model review record.
+
+The suite runs from the trusted base, where a relative `docs/STATUS.md` points to the old board.
+The pipeline sets `STATUS_BOARD_PATH` to the absolute path of the proposed board. For example,
+save this test as `scripts/status-board.test.mjs` on the base.
+
+```js
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+test('merged tasks reference a pull request', () => {
+  const path = process.env.STATUS_BOARD_PATH;
+  assert.ok(path, 'STATUS_BOARD_PATH is required');
+  const board = readFileSync(path, 'utf8');
+  const rows = board.split('\n').filter(line => /^\| [^|]+\| +merged +\|/.test(line));
+  assert.ok(rows.length > 0, 'expected a merged task');
+  for (const row of rows) assert.match(row, /\| +#[1-9]\d* +\|$/);
+});
+```
 
 Missing evidence or a failed test blocks the update. Progress edits and mixed changes use the regular
 route. Risk, UI and slice work stay outside this check. Leave `STATUS_REPO` empty to keep the

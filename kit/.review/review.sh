@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Independent read-only review of one task by a pinned model. Same prompt and schema for both
 # reviewers so verdicts compare line by line.
-# Usage: .review/review.sh <codex|claude> <task> <worktree> <base-sha> [proof-log]
+# Usage: .review/review.sh <codex|claude> <task> <worktree> <base-sha> [proof-log] [step]
 # Writes <worktree>/docs/review/<task>[-claude]-r<N>.{json,md}. The script, not the model, fills
 # reviewer, base and head, so no model ever copies a hash.
 # On a reviewer error a bounded excerpt (16 KB) is kept in .review/tmp/details/ for diagnosis.
@@ -15,9 +15,23 @@ order="$(order_file "$wt" "$task")"
 head="$(git -C "$wt" rev-parse HEAD)"
 out_dir="$wt/$REVIEW_DIR"; mkdir -p "$out_dir" "$TMP_DIR/details"
 case "$who" in
-  codex) need codex; suffix="" ;;
-  claude) need claude; suffix="-claude" ;;
+  codex) step="${6:-code-review}"; suffix="" ;;
+  claude) step="${6:-second-review}"; suffix="-claude" ;;
   *) die "reviewer must be codex or claude" ;;
+esac
+model="$("$KIT_DIR/model.sh" "$step")"
+case "$who/$step" in
+  codex/docs-review) default_limit=45 ;;
+  codex/code-review|claude/ui-review) default_limit=120 ;;
+  codex/risk-review|claude/second-review) default_limit=300 ;;
+  *) die "invalid reviewer step $step" ;;
+esac
+transport=cli
+if [[ "$who" == codex ]]; then transport="${REVIEW_TRANSPORT:-cli}"; fi
+case "$transport" in
+  cli) need "$who" ;;
+  9router) need python3; default_limit=120 ;;
+  *) die "invalid REVIEW_TRANSPORT" ;;
 esac
 
 diff="$(git -C "$wt" diff "$base"...HEAD -- . "${DIFF_EXCLUDES[@]}")"
@@ -50,11 +64,28 @@ if [[ -n "$proof_log" ]]; then
 fi
 
 rc=0
-limit="${REVIEW_TIMEOUT_SECONDS:-120}"
+timeout_key="$(tr '[:lower:]-' '[:upper:]_' <<<"$step")_TIMEOUT_SECONDS"
+limit="${!timeout_key:-${REVIEW_TIMEOUT_SECONDS:-$default_limit}}"
 [[ "$limit" =~ ^[1-9][0-9]{0,5}$ ]] || die "invalid REVIEW_TIMEOUT_SECONDS"
 bounded=(node "$KIT_DIR/bounded.mjs" "$((limit * 1000))")
-if [[ "$who" == codex ]]; then
-  pin=(-m "$CODEX_MODEL" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
+tool="$who"
+if [[ "$transport" == 9router ]]; then
+  tool=9router
+  effort=none
+  endpoint=http://127.0.0.1:20128/v1
+  {
+    printf '%s\n' "$prompt"
+    for file in docs/PLAN.md AGENTS.md CLAUDE.md; do
+      if git -C "$wt" cat-file -e "$head:$file" 2>/dev/null; then
+        printf '\n<%s>\n' "$file"
+        git -C "$wt" show "$head:$file" || exit 2
+      fi
+    done
+    printf '\n<diff>\n%s\n</diff>\n' "$diff"
+  } | "${bounded[@]}" python3 -I "$KIT_DIR/router-review.py" "$model" "${REVIEW_CODEX_HOME:-$HOME/.codex-review}" \
+    "$limit" "$(numbered_ac "$order" | wc -l)" >"$raw" 2>"$raw.log" || rc=$?
+elif [[ "$who" == codex ]]; then
+  pin=(-m "$model" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
   if [[ -n "$REVIEW_CODEX_HOME" ]]; then
     [[ -f "$REVIEW_CODEX_HOME/config.toml" ]] || die "REVIEW_CODEX_HOME has no config.toml: $REVIEW_CODEX_HOME"
@@ -62,13 +93,13 @@ if [[ "$who" == codex ]]; then
   fi
   printf '%s\n' "$diff" | "${bounded[@]}" codex exec -C "$wt" -s read-only --ephemeral "${pin[@]}" \
     --output-schema "$KIT_DIR/verdict.schema.json" -o "$raw" "$prompt" >"$raw.log" 2>&1 || rc=$?
-  model="$CODEX_MODEL"; effort="$CODEX_EFFORT"; endpoint="${CODEX_ENDPOINT:-default}"
+  effort="$CODEX_EFFORT"; endpoint="${CODEX_ENDPOINT:-default}"
 else
   { printf '%s\n\nYou may Read, Grep and Glob the repository. The diff follows.\n<diff>\n%s\n</diff>\n' "$prompt" "$diff"; } \
-    | (cd "$wt" && "${bounded[@]}" claude -p --model "$CLAUDE_REVIEW_MODEL" --restricted --tools "Read,Grep,Glob" \
+    | (cd "$wt" && "${bounded[@]}" claude -p --model "$model" --restricted --tools "Read,Grep,Glob" \
         --no-session-persistence --output-format json --json-schema "$(jq -c . "$KIT_DIR/verdict.schema.json")") \
     >"$raw" 2>"$raw.log" || rc=$?
-  model="$CLAUDE_REVIEW_MODEL"; effort="default"; endpoint="claude-cli"
+  effort="default"; endpoint="claude-cli"
 fi
 
 # Keep the original response for diagnostics. Decode exactly one object before writing a record.
@@ -83,13 +114,13 @@ if [[ $rc -ne 0 ]] || ! verdict="$(jq -Rse --arg who "$who" '
   details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
   { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
   [[ "$rc" != 124 ]] || die "$who timed out after ${limit}s; details: $details"
-  die "$who returned no structured verdict; details: $details"
+  die "$tool ($model) returned no structured verdict; details: $details"
 fi
 
-jq --arg tool "$who" --arg model "$model" --arg effort "$effort" --arg endpoint "$endpoint" \
+jq --arg tool "$tool" --arg step "$step" --arg model "$model" --arg effort "$effort" --arg endpoint "$endpoint" \
    --arg base "$base" --arg head "$head" --arg task "$task" --argjson round "$n" \
    '. + {task:$task, round:$round, base:$base, head:$head,
-     reviewer:{tool:$tool, model:$model, effort:$effort, endpoint:$endpoint}}' <<<"$verdict" >"$json"
+     reviewer:{tool:$tool, step:$step, model:$model, effort:$effort, endpoint:$endpoint}}' <<<"$verdict" >"$json"
 
 {
   echo "# Review $task round $n ($who)"

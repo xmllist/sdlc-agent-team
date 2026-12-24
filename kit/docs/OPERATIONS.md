@@ -10,7 +10,7 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 | Owner | <name> | Merges risk tasks, UI, irreversible or outward actions; business/legal decisions |
 | Coordinator | Claude Opus, main session | Picks tasks, writes orders, runs pipeline, opens PRs, merges normal tasks |
 | Builder | Strongest available Claude model as a worker; Codex worker for normal tasks when Claude tokens run low | One worktree and branch per task |
-| Reviewer 1 | Codex CLI, pinned in `.review/config.env` | Every model review |
+| Reviewer 1 | Codex CLI or direct GLM through 9router, pinned in `.review/config.env` | Every model review |
 | Reviewer 2 | Claude (Fable) via `claude -p --restricted` | Risk tasks |
 | Technical decider | Fable agent | Open questions first; owner only if Fable is unsure |
 
@@ -31,6 +31,8 @@ it here, add a line to §11, and update agent memory. Rules on paper must match 
 3. Open questions → Fable → `## Rulings`.
 4. Brief the builder. Every brief and message starts with
    `Task: <id> | Worktree: <absolute path> | Dispatch: <id>`; the worker refuses a mismatched task.
+   Resolve the agent for each step with `.review/model.sh <step>` from the trusted checkout.
+   Use the returned pin for planning, design, test authorship, build, fixes, release notes and diagnosis.
 5. Builder first commits `docs/orders/<task>.plan.md` (stage 3, Build; `_PLAN_TEMPLATE.md`); the
    coordinator reads it and stops a wrong approach before code. Preflight fails if code precedes it.
    Builder commits red tests from AC; coordinator runs `.review/oracle.sh lock <task> <worktree>`;
@@ -152,7 +154,8 @@ UI work is tool-neutral; any design tool or plain images work.
 | Diff size cap | 400 lines | `.review/config.env` `MAX_DIFF_LINES` | Atomic PRs |
 | Tier 0 paths | Markdown, README | `.review/config.env` `TIER0_PATHS_RE` | Diff check and content review |
 | STATUS verification | disabled | `.review/config.env` `STATUS_REPO`, `STATUS_TEST_FILE` | Single-row merge check under 30 seconds |
-| Reviewer deadlines | 45 / 120 / 300 seconds | `.review/config.env` `REVIEW_TIMEOUT_SECONDS` | Per reviewer for docs, normal and risk. Timeout blocks |
+| Step models | CLI defaults | `.review/config.env` `*_MODEL` | See `.review/model.sh` for available steps |
+| Reviewer deadlines | CLI 45 / 120 / 300 seconds, direct GLM 120 | `*_REVIEW_TIMEOUT_SECONDS`, then `REVIEW_TIMEOUT_SECONDS` | Timeout blocks |
 | Secret / one-way-door patterns | see config | `.review/config.env` | guard.sh hook |
 | Design doc required | 1 | `.review/config.env` `DESIGN_REQUIRED` | Preflight `Design:` check |
 | ADR trigger paths | migrations, schema, state machine | `.review/config.env` `ADR_TRIGGER_RE` | ADR required in diff |

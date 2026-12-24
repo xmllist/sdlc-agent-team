@@ -19,7 +19,9 @@ for f in "$wt/$REVIEW_DIR/$task"-r*.json "$wt/$REVIEW_DIR/$task"-claude-r*.json;
   [[ -f "$f" ]] && [[ "$(jq -r '.head // ""' "$f")" == "$head" ]] && records+=("$f")
 done
 has() { local f; for f in "${records[@]:-}"; do [[ "$(jq -r .reviewer.tool "$f" 2>/dev/null)" == "$1" ]] && return 0; done; return 1; }
-has codex || reasons+=("no codex record for HEAD ${head:0:7}")
+primary=codex
+[[ "${REVIEW_TRANSPORT:-cli}" == 9router ]] && primary=9router
+has "$primary" || reasons+=("no $primary record for HEAD ${head:0:7}")
 [[ "$kind" == risk ]] && ! has claude && reasons+=("risk task: no claude record for HEAD ${head:0:7}")
 
 for f in "${records[@]:-}"; do

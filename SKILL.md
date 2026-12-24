@@ -30,6 +30,12 @@ Quy trình trừu tượng, không gắn stack. Rút ra từ ThuHoChiHo (hệ th
 
 ## Vai trò
 
+Điều phối đọc model đã chọn bằng `.review/model.sh <step>` trên checkout gốc và truyền model đó
+khi giao việc cho agent ở các bước `plan`, `design`, `test-author`, `build`, `fix`, `release`, `maintain`.
+Pipeline tự chọn model cho `docs-review`, `code-review`, `risk-review`, `second-review` và `ui-review`.
+Xem bảng cấu hình và ví dụ GLM trong [kit/README.md](kit/README.md#choose-models-by-step).
+Proof, xác minh STATUS và gate dùng script. Mỗi reviewer rủi ro phải dùng một hãng khác nhau.
+
 | Vai trò | Mặc định | Ghi chú |
 |---|---|---|
 | Owner | Người | Duyệt merge rủi ro cao, UI, việc không đảo được, quyết định kinh doanh |
