@@ -72,7 +72,9 @@ passes each resolved model to the agent launcher. The pipeline launches the revi
 | `second-review`, `ui-review` | `SECOND_REVIEW_MODEL`, `UI_REVIEW_MODEL` | `CLAUDE_REVIEW_MODEL` |
 | `release`, `maintain` | `RELEASE_MODEL`, `MAINTAIN_MODEL` | `CODEX_MODEL` |
 
-Use distinct providers for risk reviews. The second reviewer and UI critic run through Claude
+Use distinct model vendors for risk reviews. For a custom alias set its `*_REVIEW_VENDOR`
+to the actual vendor, for example `SECOND_REVIEW_VENDOR=anthropic`. Check the resolved value
+with `.review/model.sh risk-review --vendor`. The second reviewer and UI critic run through Claude
 CLI. Proof, STATUS verification and gate decisions run as scripts. The release and maintenance
 pins cover the agents writing release notes and diagnosing incidents.
 
@@ -81,9 +83,9 @@ For direct GLM review, use Python 3.11+ and the `9router` provider in
 `http://127.0.0.1:20128/v1` and a local `experimental_bearer_token`. Keep secrets outside Git.
 
 ```bash
-REVIEW_TRANSPORT=9router DOCS_REVIEW_MODEL=glm/glm-5.3-flash \
+REVIEW_TRANSPORT=9router DOCS_REVIEW_MODEL=glm/glm-5.3 \
   CODE_REVIEW_MODEL=glm/glm-5.3 RISK_REVIEW_MODEL=glm/glm-5.3 \
-  DOCS_REVIEW_TIMEOUT_SECONDS=90 CODE_REVIEW_TIMEOUT_SECONDS=120 \
+  DOCS_REVIEW_TIMEOUT_SECONDS=120 CODE_REVIEW_TIMEOUT_SECONDS=120 \
   .review/pipeline.sh M1-T1 /abs/path/to/worktree
 ```
 
@@ -145,7 +147,9 @@ changed row between the two markers. For example, change the second line below t
 <!-- status-board:end -->
 ```
 
-Allowed prior states are `registered`, `in-review` and `review-passed`. Preserve the title and
+The checker compares the committed base and candidate rows. Allowed prior states are
+`registered`, `in-review` and `review-passed`. Use LF endings and plain text cells without
+embedded pipes, and end each row at the closing pipe. Preserve the title and
 review round. To replace an earlier PR number, append it to the title as ` (#12)`. Both PRs
 must verify. Each PR needs an exact task scope such as `feat(M1-T1): search`, a merged state,
 the configured default branch and a merge commit in the base history. Each query gets 9 seconds.

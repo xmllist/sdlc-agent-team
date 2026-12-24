@@ -7,6 +7,7 @@
 # Env: PROOF_BASE (base other than main), PIPELINE_COMMIT=0 (do not commit records),
 #      SKIP_PREFLIGHT=1 (only when you know why), VITEST_MAX_WORKERS (default 1).
 # Exit 0 = pass, 1 = blocked, 2 = could not run.
+# Node uses the same monotonic clock across processes on Linux and macOS.
 now_ms() { node -p 'Number(process.hrtime.bigint() / 1000000n)'; }
 started="$(now_ms)" || exit 2
 status_budget_ms=30000
@@ -115,7 +116,10 @@ secondary=second-review
 if [[ "$kind" == risk || "$critic" == 1 ]]; then
   first_model="$("$KIT_DIR/model.sh" "$primary")"
   second_model="$("$KIT_DIR/model.sh" "$secondary")"
-  [[ "${first_model##*/}" != "${second_model##*/}" ]] || die "reviewers must use independent models"
+  first_vendor="$("$KIT_DIR/model.sh" "$primary" --vendor)"
+  second_vendor="$("$KIT_DIR/model.sh" "$secondary" --vendor)"
+  [[ "$first_vendor" != "$second_vendor" && "${first_model##*/}" != "${second_model##*/}" ]] ||
+    die "reviewers must use independent vendors and models"
 fi
 before="$(ls "$wt/$REVIEW_DIR" 2>/dev/null | sort || true)"
 cx=0; fx=0

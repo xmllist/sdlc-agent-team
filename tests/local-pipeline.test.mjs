@@ -216,6 +216,12 @@ test('the user can select a model per step and verify the reviewer actually invo
   const select = (step) => execFileSync('.review/model.sh', [step], { cwd: f.base, encoding: 'utf8' }).trim();
   assert.equal(select('build'), 'builder-a');
   assert.equal(select('design'), 'architect-b');
+  const vendor = (step, env) => execFileSync('.review/model.sh', [step, '--vendor'], {
+    cwd: f.base, encoding: 'utf8', env: { ...process.env, ...env },
+  }).trim();
+  assert.equal(vendor('risk-review', { RISK_REVIEW_MODEL: 'anthropic/claude-sonnet' }), 'anthropic');
+  assert.equal(vendor('second-review', { SECOND_REVIEW_MODEL: 'claude-opus' }), 'anthropic');
+  assert.equal(vendor('risk-review', { RISK_REVIEW_MODEL: 'glm/glm-5.3' }), 'zai');
   f.stub('codex', 'cat >/dev/null\nwhile [ "$1" != -m ]; do shift; done\ntest "$2" = docs-reviewer\nwhile [ "$1" != -o ]; do shift; done\necho "$ANSWER" > "$2"\n');
   f.update(board(row.replace('registered', 'in-review')));
   const result = f.run({ env: { DOCS_REVIEW_MODEL: 'docs-reviewer', CODEX_MODEL: 'other' } });
@@ -252,4 +258,13 @@ for args in [('other', 'stop', 1), ('glm-5.3', 'length', 1), ('glm-5.3', 'stop',
         continue
     raise AssertionError(args)
 `, adapter, JSON.stringify(verdict)]);
+});
+
+test('two independent processes spend the same deadline', () => {
+  const wrapper = fileURLToPath(new URL('../kit/.review/bounded.mjs', import.meta.url));
+  const deadline = '--deadline=' + (Number(process.hrtime.bigint() / 1000000n) + 2500);
+  const wait = () => spawnSync(process.execPath, [wrapper, deadline, 'sleep', '1.5'], { encoding: 'utf8' });
+  assert.equal(wait().status, 0);
+  const second = wait();
+  assert.equal(second.status, 124, second.stderr);
 });

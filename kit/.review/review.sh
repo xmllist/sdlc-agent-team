@@ -73,17 +73,9 @@ if [[ "$transport" == 9router ]]; then
   tool=9router
   effort=none
   endpoint=http://127.0.0.1:20128/v1
-  {
-    printf '%s\n' "$prompt"
-    for file in docs/PLAN.md AGENTS.md CLAUDE.md; do
-      if git -C "$wt" cat-file -e "$head:$file" 2>/dev/null; then
-        printf '\n<%s>\n' "$file"
-        git -C "$wt" show "$head:$file" || exit 2
-      fi
-    done
-    printf '\n<diff>\n%s\n</diff>\n' "$diff"
-  } | "${bounded[@]}" python3 -I "$KIT_DIR/router-review.py" "$model" "${REVIEW_CODEX_HOME:-$HOME/.codex-review}" \
-    "$limit" "$(numbered_ac "$order" | wc -l)" >"$raw" 2>"$raw.log" || rc=$?
+  printf '%s\n<diff>\n%s\n</diff>\n' "$prompt" "$diff" |
+    "${bounded[@]}" python3 -I "$KIT_DIR/router-review.py" "$model" "${REVIEW_CODEX_HOME:-$HOME/.codex-review}" \
+      "$limit" "$(numbered_ac "$order" | wc -l)" "$wt" "$head" >"$raw" 2>"$raw.log" || rc=$?
 elif [[ "$who" == codex ]]; then
   pin=(-m "$model" -c "model_reasoning_effort=\"$CODEX_EFFORT\"")
   [[ -n "$CODEX_PROVIDER" ]] && pin+=(-c "model_provider=\"$CODEX_PROVIDER\"" -c "model_providers.$CODEX_PROVIDER.base_url=\"$CODEX_ENDPOINT\"")
@@ -113,7 +105,7 @@ if [[ $rc -ne 0 ]] || ! verdict="$(jq -Rse --arg who "$who" '
 ' "$raw" 2>/dev/null)"; then
   details="$TMP_DIR/details/${task}-${head:0:7}-${who}-r${n}.txt"
   { echo "reviewer $who exit $rc"; head -c 8192 "$raw.log" 2>/dev/null || true; echo; head -c 8192 "$raw" 2>/dev/null || true; } >"$details"
-  [[ "$rc" != 124 ]] || die "$who timed out after ${limit}s; details: $details"
+  [[ "$rc" != 124 ]] || die "$tool ($model) timed out after ${limit}s; details: $details"
   die "$tool ($model) returned no structured verdict; details: $details"
 fi
 
