@@ -93,6 +93,29 @@ Unrelated prose
         self.assertNotIn("Unrelated prose", last)
         self.assertNotIn("- Rule", last)
 
+    def test_paragraphs_are_kept_whole_and_unrelated_prose_is_dropped(self):
+        plan = PLAN + """
+Unrelated prose
+
+- Other list
+
+Ledger writes stay idempotent for
+M0-T7 and its retries.
+More of the same rule.
+
+Another paragraph
+- Parent rule
+  - Applies to M0-T8
+"""
+        own = compact(plan, "M0-T60")
+        self.assertIn("M0-T60 AC: Bundle registration.", own)
+        for dropped in ("Unrelated prose", "Other list", "Ledger writes"):
+            self.assertNotIn(dropped, own)
+        mention = compact(plan, "M0-T7")
+        self.assertIn("Ledger writes stay idempotent for\nM0-T7 and its retries.\nMore of the same rule.\n", mention)
+        self.assertNotIn("Another paragraph", mention)
+        self.assertIn("- Parent rule\n  - Applies to M0-T8\n", compact(plan, "M0-T8"))
+
     def test_a_task_about_invariants_is_not_the_core_section(self):
         plan = PLAN.replace("## 6. Invariants", "## 6. Rules").replace("### M0-T7 Heading task", "### M0-T7 Add invariants lint")
         self.assertEqual(compact(plan, "M0-T60"), plan)
@@ -127,7 +150,10 @@ Unrelated prose
         self.assertIn("Balance equals entries", user)
         self.assertNotIn("Anything goes", user)
         self.assertNotIn("Long narrative", user)
-        self.assertNotIn("one sentence", system)
+        # Output length sets the review time. The bound must not hide a blocking finding.
+        self.assertIn("40 words", system)
+        self.assertIn("every P0 and P1", system)
+        self.assertIn("input or state", system)
         self.assertEqual(json.loads(out.getvalue()), answer)
         self.assertEqual(err.getvalue().strip(), "usage: unavailable")
 

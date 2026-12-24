@@ -395,3 +395,16 @@ test('GLM reads its rules from the dispatcher commit and the summary shows provi
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /^primary usage: prompt_tokens=12 completion_tokens=3 total_tokens=15$/m);
 });
+
+test('a verdict with an extra AC is not recorded and its provider usage is still reported', (t) => {
+  const f = fixture(t);
+  f.update(board(row.replace('registered', 'in-review')));
+  f.stub('python3', 'cat >/dev/null\necho "usage: prompt_tokens=12 completion_tokens=3 total_tokens=15" >&2\necho "$ANSWER"\n');
+  const answer = { ...verdict, ac_coverage: [
+    ...verdict.ac_coverage, { ac: 'AC2: invented', status: 'covered', evidence: 'diff' },
+  ] };
+  const result = f.run({ env: { DOCS_REVIEW_MODEL: 'glm/glm-5.3', REVIEW_TRANSPORT: '9router', ANSWER: JSON.stringify(answer) } });
+  assert.equal(result.code, 2, result.output);
+  assert.match(result.output, /^primary usage: prompt_tokens=12 completion_tokens=3 total_tokens=15$/m);
+  assert.ok(!existsSync(join(f.work, 'docs/review/M1-T1-r1.json')));
+});
